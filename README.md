@@ -47,8 +47,9 @@ Muse 的完整配置手册原文见 [docs/muse-setup.md](docs/muse-setup.md)。
 | 内存 | 16GB | 固定内存，不使用动态内存 |
 | 存储 | 80GB | 动态扩展 VHDX，路径可配置 |
 | NVIDIA GPU-PV | 60% | 可改为 0–100%；0 表示不分配 |
-| 账户 | Manual | 使用者自行创建 muse 账户，不保存密码 |
-| Tailscale | 安装官方客户端 | 登录由使用者完成 |
+| 账户 | Blank → 随机强密码 | 初始自动登录仅用于无人值守；客户机就绪后设置随机强密码并同步自动登录 |
+| Tailscale | 官方 AMD64 MSI | 校验签名、长度和 SHA256；登录由使用者完成 |
+| 私有网络 | `/24` NAT | 主机默认 `.1`、客户机默认 `.10`；无 DHCP，必须配置静态地址 |
 
 ## 安装
 
@@ -69,15 +70,19 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\install.ps1
 ```
 
-安装脚本会展示 CPU、显卡、驱动版本和资源摘要，要求确认。也可以先只检查：
+先做只读预检（不创建、不启动虚拟机）：
 
 ```powershell
 .\install.ps1 -ValidateOnly
 ```
 
-脚本会检查并按需启用 Hyper-V，启用功能始终使用 `-NoRestart`；如果 Windows 需要重启，脚本只提示，由用户明确同意后自行重启，然后再运行同一命令。它不会执行主机重启、主机断电或注销。随后创建第 2 代虚拟机、动态 VHDX、私有 NAT 交换机、安全启动和 vTPM，并使用官方 ISO 与运行时生成的应答 ISO 安装 Windows。
+主流程依次完成：Hyper-V 检查、创建虚拟机、编译控制面板并验收桌面“虚拟机”入口、配置客户机静态 NAT/RDP、安装 Tailscale MSI、生成仓库外私人报告。已有虚拟机可运行 `.\install.ps1 -Stage Configure`；只验收控制面板可运行 `-Stage Controller`。
 
-安装程序不会把本地密码写入仓库。`Manual` 模式下，使用者在 OOBE 中自行创建 `muse` 账户；后续凭据通过 `Get-Credential` 只读入内存。
+- Hyper-V 按需启用时始终使用 `-NoRestart`。需要重启时只提示使用者自行操作，脚本不重启、断电或注销主机。
+- 默认 `Unattend` 模式把 `autounattend.xml` 注入本地复制的官方安装介质根目录，再用微软 ADK 的 `oscdimg.exe` 重打包，不再依赖第二张 Answer ISO。未安装 ADK 时会明确停止，可改用 `WindowsInstallMode = 'Manual'`。
+- 创建前和真正 `Start-VM` 前都会检查当前可用内存与其他运行中虚拟机的占用；不足时提前报告，不硬启动。
+- 默认 Blank 仅用于首次无人值守。客户机就绪后，主流程设置随机强密码并同步自动登录；真实密码只写入仓库外的私人凭据文件。
+- 所有中文 PowerShell 脚本统一使用 **UTF-8 BOM**，避免 PowerShell 5.1 按本地代码页误读中文。
 
 ## 配置说明
 
@@ -87,18 +92,21 @@ Set-ExecutionPolicy -Scope Process Bypass
 - `MemoryGB = 16`：默认给主机至少保留 4GB，可在配置中调整保留量。
 - `StorageGB = 80`：仅创建时决定初始容量；已有虚拟机只能安全扩容，不能自动缩小。
 - `VmStoragePath`：仅创建时决定存储位置，不会自动搬移已有虚拟机。
-- `GpuPercent = 60`：NVIDIA 显存、计算、编码、解码分区使用同一百分比。
-- `GuestAccountMode = 'Manual'`：推荐，不在自动应答文件中创建空密码账户。
-- `GuestAccountMode = 'Blank'`：可选空密码自动化，必须理解并承担安全风险。
-- `EnableAutoLogon`：当前只支持 Blank 模式自动配置。
+- `GpuPercent = 60`：VRAM 按 `TotalVRAM × 百分比` 计算，单位是**字节**；Compute/Encode/Decode 才使用十亿分比。设置后回读校验。
+- `NatPrefix`、`HostNatAddress`、`GuestIpAddress`、`GuestDnsServers`：私有 `/24` NAT 和静态客户机网络；Internal NAT 不提供 DHCP。
+- `DeploymentReportPath`：必须是仓库外绝对路径，真实地址、密码和 Muse 话术只写到这里。
+- `GuestAccountMode = 'Blank'`：默认用于首次无人值守，随后由主流程改成随机强密码。
+- `GuestAccountMode = 'Manual'`：使用者在 OOBE 自行创建账户；已有虚拟机通过 `Get-Credential` 只读入内存。
+- `EnableAutoLogon`：当前只支持 Blank 初始自动登录；主流程设置新密码后会同步更新。
 
 ## 控制面板
 
-安装后桌面出现 **“虚拟机”**：
+安装后桌面出现 **“虚拟机”**。主流程自动编译 `src/VmController.cs`，复核 EXE、快捷方式存在且目标一致，不把另一次手工编译当成本次验收。
 
 - **看屏幕**：打开或恢复 VMConnect 窗口。
-- **开机**：后台静默应用资源并开机，不弹 PowerShell 黑窗口。
-- **关机**：先弹出“确认正常关机”，默认选中“否”；用户明确选择“是”后才执行正常关机，不使用 `Stop-VM -Force`，并复核内存和 GPU 分区释放。
+- **开机**：后台静默应用资源并开机，不弹 PowerShell 黑窗口；内存预检不足时停止。
+- **关机**：先弹出“确认正常关机”，默认选中“否”；用户明确选择“是”后才执行默认优雅关机，最多三次尝试，不使用 `-Force`、`-TurnOff` 或 `-Save`。
+- 后台任务有 120 秒看门狗；超时结束本次 PowerShell 进程树、恢复按钮并显示错误，不会用强制断电掩盖超时。
 - 页面下方可修改 CPU、内存、存储和 GPU 百分比。运行中保存会在下次开机前应用。
 - 关闭控制面板或屏幕窗口不等于关闭虚拟机。
 - **所有关机、虚拟机重新启动、主机重启或注销都必须先取得用户明确同意；用户取消或后台无法确认时，脚本停止且不执行电源操作。**
@@ -106,14 +114,24 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ## Tailscale + 远程桌面
 
-安装器只会从 Tailscale 官方地址下载客户端并安装，**登录由使用者自己完成**。随后使用虚拟机 Tailscale 地址进行远程桌面连接。
+安装器只从 Tailscale 官方地址下载 **AMD64 MSI**，检查有效 Tailscale 数字签名、文件长度和 SHA256，通过临时文件校验后再执行 `msiexec /quiet /norestart`，避免 Session 0 中 EXE 安装器长期挂起。**登录由使用者自己完成**；`NeedsLogin` 时报告保持未完成，不会复用旧地址。
 
 安全红线：
 
 1. **不要把 RDP 3389 映射到公网，不要在路由器上做端口转发。**
-2. 自动生成的 RDP 防火墙规则只限 Tailscale CGNAT 网段。
-3. Blank 模式会关闭空密码限制和 NLA，仅用于你完全控制的私有实验环境；公网或不可信网络禁止使用。
-4. 不要提交 `.rdp`、本地配置、Tailscale 状态、账号或任何凭据。
+2. RDP/ICMP 防火墙规则只限主机私有 NAT 地址和 Tailscale CGNAT 网段。
+3. 初始 Blank 模式只用于私有环境的首次自动安装；主流程随后设置强密码。公网或不可信网络禁止使用空密码。
+4. 不要提交 `.rdp`、本地配置、私人报告、Tailscale 状态、账号或任何凭据。
+
+## GPU 驱动状态边界
+
+VRAM 配额计算和回读校验已修复，但这**不等于 Code 43 已解决**。`Install-GpuDriver.ps1` 会先检查主机驱动目录中的 `nvhvv.inf` 是否声明 Hyper-V 虚拟 GPU 硬件 ID `VEN_1414&DEV_008E`；缺失或不匹配时返回 **Blocked** 并停止 HostDriverStore 复制路线。
+
+在虚拟机内运行 NVIDIA 官方完整安装包的路线尚未在本项目实测成功，当前仍标记 **Blocked**，不得写成“已解决”。详见 [GPU-PV 说明](docs/GPU-PV说明.md)。
+
+## GitHub 网络备选
+
+默认使用 GitHub 官方地址，不依赖第三方镜像。若当前网络无法访问 GitHub，且 Releases 中已提供对应提交的源码包，可下载后核对提交号和文件哈希；也可以由使用者自行选择可信代理。任何镜像或代理都不能用来绕过账号登录、泄露凭据或替换源码。
 
 ## 验证
 
@@ -134,7 +152,7 @@ $credential = Get-Credential -UserName muse
 
 ## Muse 连接话术
 
-`prompts/muse-connect-one-line.txt` 是公开模板，只含 `<GitHub 仓库链接>`、`<100.x.x.x>` 和 `<muse>` 占位符。部署后的真实话术应在**仓库外**生成并单独交付，避免把真实 Tailscale 地址提交到公开仓库。密码始终单独一行告知，不写进连接话术或任何仓库文件。
+`prompts/muse-connect-one-line.txt` 是公开模板，只含占位符。主流程在 `DeploymentReportPath` 生成 `muse-connect-one-line.txt`、`muse-credentials.txt` 和私人状态文件；目录若位于仓库内，会在写入任何秘密前停止。仓库链接从本地配置或 Git remote 获取，Tailscale IPv4 从客户机实时状态读取；缺少任一项时报告 `NeedsLoginOrRepository`，不会编造完整话术。密码始终在单独文件中。
 
 ## 社交账号风险提示
 
@@ -147,6 +165,7 @@ MuseWindowsVM/
 ├─ install.ps1
 ├─ config.example.ps1
 ├─ src/VmController.cs
+├─ scripts/Common.ps1
 ├─ scripts/Create-VM.ps1
 ├─ scripts/Configure-Resources.ps1
 ├─ scripts/Install-GpuDriver.ps1

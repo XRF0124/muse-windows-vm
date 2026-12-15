@@ -3,6 +3,7 @@ param(
     [string]$ConfigPath,
     [string]$SourceRoot,
     [string]$DestinationPath,
+    [string]$DesktopPath,
     [switch]$NoShortcut
 )
 
@@ -16,12 +17,18 @@ try {
         $ConfigPath = if (Test-Path -LiteralPath $local) { $local } else { Join-Path $SourceRoot 'config.example.ps1' }
     }
     if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "配置文件不存在：$ConfigPath" }
+    $invocationOverrides = @{}
+    foreach ($key in $PSBoundParameters.Keys) { $invocationOverrides[$key] = $PSBoundParameters[$key] }
     . $ConfigPath
+    foreach ($key in $invocationOverrides.Keys) { Set-Variable -Name $key -Value $invocationOverrides[$key] -Scope Local }
     if (-not $DestinationPath) { $DestinationPath = $ControllerInstallPath }
+    if (-not $DesktopPath) { $DesktopPath = [Environment]::GetFolderPath('Desktop') }
     $sourceFile = Join-Path $SourceRoot 'src\VmController.cs'
     $resourceScript = Join-Path $SourceRoot 'scripts\Configure-Resources.ps1'
+    $commonScript = Join-Path $SourceRoot 'scripts\Common.ps1'
     if (-not (Test-Path -LiteralPath $sourceFile)) { throw "找不到控制面板源码：$sourceFile" }
     if (-not (Test-Path -LiteralPath $resourceScript)) { throw "找不到资源脚本：$resourceScript" }
+    if (-not (Test-Path -LiteralPath $commonScript)) { throw "找不到公共函数：$commonScript" }
 
     New-Item -ItemType Directory -Path $DestinationPath -Force | Out-Null
     $installedScripts = Join-Path $DestinationPath 'scripts'
@@ -29,6 +36,8 @@ try {
     New-Item -ItemType Directory -Path $RuntimeDataPath -Force | Out-Null
     $installedResourceScript = Join-Path $installedScripts 'Configure-Resources.ps1'
     Copy-Item -LiteralPath $resourceScript -Destination $installedResourceScript -Force
+    $installedCommonScript = Join-Path $installedScripts 'Common.ps1'
+    Copy-Item -LiteralPath $commonScript -Destination $installedCommonScript -Force
     $runtimeConfig = Join-Path $RuntimeDataPath 'config.local.ps1'
     if ([IO.Path]::GetFullPath($ConfigPath) -ne [IO.Path]::GetFullPath($runtimeConfig)) {
         Copy-Item -LiteralPath $ConfigPath -Destination $runtimeConfig -Force
@@ -64,14 +73,14 @@ try {
         /win32manifest:"$manifest" /out:"$executable" `
         /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll `
         "$sourceFile" 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $executable)) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $executable) -or (Get-Item -LiteralPath $executable).Length -le 0) {
         throw "控制面板编译失败：$compilerOutput"
     }
 
     $shortcutPath = $null
     if (-not $NoShortcut) {
-        $desktop = [Environment]::GetFolderPath('Desktop')
-        $shortcutPath = Join-Path $desktop '虚拟机.lnk'
+        New-Item -ItemType Directory -Path $DesktopPath -Force | Out-Null
+        $shortcutPath = Join-Path $DesktopPath '虚拟机.lnk'
         $shell = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut($shortcutPath)
         $shortcut.TargetPath = $executable
@@ -79,6 +88,11 @@ try {
         $shortcut.WorkingDirectory = $DestinationPath
         $shortcut.Description = 'Muse Windows 虚拟机控制面板'
         $shortcut.Save()
+        if (-not (Test-Path -LiteralPath $shortcutPath)) { throw "桌面快捷方式未生成：$shortcutPath" }
+        $verifiedShortcut = $shell.CreateShortcut($shortcutPath)
+        if ([IO.Path]::GetFullPath($verifiedShortcut.TargetPath) -ne [IO.Path]::GetFullPath($executable)) {
+            throw '桌面快捷方式目标与刚编译的控制面板不一致。'
+        }
     }
     [ordered]@{
         Success = $true

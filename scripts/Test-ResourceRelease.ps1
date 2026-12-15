@@ -11,6 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot 'Common.ps1')
 
 function Wait-VmState {
     param([string]$Name, [string]$State, [int]$TimeoutSeconds)
@@ -50,6 +51,7 @@ function Wait-GuestInformation {
 }
 
 try {
+    $powerConsentGranted = [bool]$AcceptPowerAction
     if (-not $ConfigPath) { $ConfigPath = Join-Path $env:ProgramData 'MuseWindowsVM\config.local.ps1' }
     if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "配置文件不存在：$ConfigPath" }
     . $ConfigPath
@@ -65,21 +67,29 @@ try {
     $hostCs = Get-CimInstance Win32_ComputerSystem
     $hostLogical = [int]$hostCs.NumberOfLogicalProcessors
     $expectedCpu = if ($CpuCount -gt 0) { $CpuCount } else { [Math]::Max(1, [int][Math]::Floor($hostLogical * $CpuPercent / 100.0)) }
-    $expectedGpuQuota = [uint64]($GpuPercent * 10000000)
+    $expectedGpuVram = [uint64]0
+    $expectedGpuQuota = [uint64]0
+    if ($GpuPercent -gt 0) {
+        $partitionable = Get-MuseNvidiaPartitionableGpu
+        $gpuQuota = Get-MuseGpuQuota -PartitionableGpu $partitionable -GpuPercent $GpuPercent
+        $expectedGpuVram = $gpuQuota.VramBytes
+        $expectedGpuQuota = $gpuQuota.ResourceQuota
+    }
+    if (-not $powerConsentGranted) {
+        if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
+            throw '资源释放测试需要正常关闭并重新启动虚拟机，但当前未获得用户明确确认，已停止；尚未执行任何开机或关机。'
+        }
+        $answer = Read-Host "测试将按需启动虚拟机，并正常关闭、重新启动虚拟机 $VmName；主机不会关机、重启或注销。输入 YES 继续，其他输入取消"
+        if ($answer -cne 'YES') {
+            throw '用户未同意，资源释放测试已取消，未执行任何开机、关机或重新启动。'
+        }
+        $powerConsentGranted = $true
+    }
+
     $vm = Get-VM -Name $VmName -ErrorAction Stop
     if ($vm.State -ne 'Running') {
         & $resourceScript -Action Start -ConfigPath $ConfigPath -FromConfig:$FromConfig -Credential $Credential | Out-Null
         Wait-VmState -Name $VmName -State 'Running' -TimeoutSeconds 120 | Out-Null
-    }
-
-    if (-not $AcceptPowerAction) {
-        if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) {
-            throw '资源释放测试需要正常关闭并重新启动虚拟机，但当前未获得用户明确确认，已停止。'
-        }
-        $answer = Read-Host "测试将正常关闭并重新启动虚拟机 $VmName；主机不会关机、重启或注销。输入 YES 继续，其他输入取消"
-        if ($answer -cne 'YES') {
-            throw '用户未同意，资源释放测试已取消，未执行关机或重新启动。'
-        }
     }
 
     $hostFreeBefore = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
@@ -126,7 +136,10 @@ try {
         RunningAgain = (Get-VM -Name $VmName).State -eq 'Running'
         CpuMatchesConfig = $cpu.Count -eq $expectedCpu -and $cpu.Reserve -eq 0
         FixedMemoryMatchesConfig = -not $runningVm.DynamicMemoryEnabled -and $runningVm.MemoryStartup -eq ([uint64]$MemoryGB * 1GB)
-        GpuQuotaMatchesConfig = if ($GpuPercent -eq 0) { -not $gpu } else { $gpu.MaxPartitionVRAM -eq $expectedGpuQuota -and $gpu.MaxPartitionCompute -eq $expectedGpuQuota -and $gpu.MaxPartitionEncode -eq $expectedGpuQuota -and $gpu.MaxPartitionDecode -eq $expectedGpuQuota }
+        GpuQuotaMatchesConfig = if ($GpuPercent -eq 0) { -not $gpu } else {
+            $gpu -and [uint64]$gpu.MaxPartitionVRAM -eq $expectedGpuVram -and [uint64]$gpu.OptimalPartitionVRAM -eq $expectedGpuVram -and
+                [uint64]$gpu.MaxPartitionCompute -eq $expectedGpuQuota -and [uint64]$gpu.MaxPartitionEncode -eq $expectedGpuQuota -and [uint64]$gpu.MaxPartitionDecode -eq $expectedGpuQuota
+        }
         DynamicStorageMatchesOrExceedsConfig = $vhd.VhdType -eq 'Dynamic' -and $vhd.Size -ge ([uint64]$StorageGB * 1GB)
         GuestCpuMatches = if ($SkipGuestCheck) { $true } else { $guest.LogicalProcessors -eq $expectedCpu }
         GuestMemoryMatches = if ($SkipGuestCheck) { $true } else { $guest.MemoryBytes -gt ([uint64]$MemoryGB * 1GB - 512MB) }
@@ -141,6 +154,8 @@ try {
         ExpectedMemoryGB = $MemoryGB
         ExpectedStorageGB = $StorageGB
         ExpectedGpuPercent = $GpuPercent
+        ExpectedGpuVramBytes = $expectedGpuVram
+        ExpectedGpuResourceQuota = $expectedGpuQuota
         HostFreeMemoryIncreaseGB = [Math]::Round($memoryIncrease, 2)
         OffMemoryAssigned = $offMemoryAssigned
         OffGpuAvailableVRAM = if ($gpuAvailableAfterStop) { $gpuAvailableAfterStop.AvailableVRAM } else { $null }
@@ -153,7 +168,7 @@ try {
     if ($failed.Count -gt 0) { exit 1 }
 } catch {
     try {
-        if ((Get-VM -Name $VmName -ErrorAction SilentlyContinue).State -eq 'Off') {
+        if ($powerConsentGranted -and (Get-VM -Name $VmName -ErrorAction SilentlyContinue).State -eq 'Off') {
             & $resourceScript -Action Start -ConfigPath $ConfigPath -Credential $Credential | Out-Null
         }
     } catch { }

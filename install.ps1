@@ -1,171 +1,406 @@
 ﻿[CmdletBinding()]
 param(
+    [ValidateSet('Auto', 'Configure', 'Controller', 'Report')]
+    [string]$Stage = 'Auto',
     [string]$ConfigPath,
-    [switch]$AcceptConfiguration,
-    [switch]$ValidateOnly,
-    [switch]$SkipGpuDriver,
+    [string]$WindowsIsoPath,
+    [ValidateSet('Unattend', 'Manual')]
+    [string]$WindowsInstallMode,
+    [pscredential]$GuestCredential,
+    [string]$DeploymentReportPath,
     [switch]$SkipTailscale,
-    [switch]$RunResourceTests
+    [switch]$NoStart,
+    [switch]$ValidateOnly
 )
 
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$sourceRoot = $PSScriptRoot
 
-function Assert-Administrator {
+function New-MusePassword {
+    $bytes = New-Object byte[] 18
+    $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $random.GetBytes($bytes) } finally { $random.Dispose() }
+    return ([Convert]::ToBase64String($bytes).Replace('+', 'A').Replace('/', 'B') + 'a1!')
+}
+
+function Write-MusePrivateText {
+    param([string]$Path, [string]$Text)
+    $parent = Split-Path -Parent $Path
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    [IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($true)))
+}
+
+function Assert-MuseAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw '请用管理员身份打开 Windows PowerShell，再运行 install.ps1。'
+        throw '创建或配置虚拟机需要管理员 PowerShell；当前未更改系统或虚拟机。'
     }
 }
 
-function Enable-HyperVIfNeeded {
-    $feature = Get-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V-All' -ErrorAction SilentlyContinue
-    if (-not $feature) { $feature = Get-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V' -ErrorAction Stop }
-    if ($feature.State -ne 'Enabled') {
-        Write-Host '正在启用 Hyper-V，可能需要重启…'
-        $result = Enable-WindowsOptionalFeature -Online -FeatureName $feature.FeatureName -All -NoRestart -ErrorAction Stop
-        if ($result.RestartNeeded) {
-            Write-Warning 'Hyper-V 已启用。请重启电脑，然后再次运行本脚本；脚本会跳过已经完成的步骤。'
-            exit 10
+function Assert-MuseHyperVReady {
+    if (Get-Command Get-VMHost -ErrorAction SilentlyContinue) {
+        try { Get-VMHost -ErrorAction Stop | Out-Null; return } catch { }
+    }
+    $features = @('Microsoft-Hyper-V-All', 'Microsoft-Hyper-V-Management-PowerShell')
+    $changed = $false
+    foreach ($feature in $features) {
+        $state = Get-WindowsOptionalFeature -Online -FeatureName $feature -ErrorAction Stop
+        if ($state.State -ne 'Enabled') {
+            Enable-WindowsOptionalFeature -Online -FeatureName $feature -All -NoRestart -ErrorAction Stop | Out-Null
+            $changed = $true
         }
     }
-    $management = Get-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V-Management-PowerShell' -ErrorAction SilentlyContinue
-    if ($management -and $management.State -ne 'Enabled') {
-        Enable-WindowsOptionalFeature -Online -FeatureName 'Microsoft-Hyper-V-Management-PowerShell' -All -NoRestart -ErrorAction Stop | Out-Null
+    if ($changed) {
+        throw 'Hyper-V 功能已按需启用且未重启主机。请保存工作并由你自行重启 Windows，然后重新运行 install.ps1；脚本不会替你重启或注销。'
     }
-    if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) {
-        throw 'Hyper-V 管理模块仍不可用。请重启后重试。'
+    Import-Module Hyper-V -ErrorAction Stop
+    try {
+        Get-VMHost -ErrorAction Stop | Out-Null
+    }
+    catch {
+        throw "Hyper-V 功能已安装，但管理模块或服务仍不可用：$($_.Exception.Message)。请检查管理员权限和 Hyper-V 服务；脚本未重启主机。"
     }
 }
 
-function Get-GuestCredential {
-    if ($GuestAccountMode -eq 'Blank') {
-        return New-Object System.Management.Automation.PSCredential(".\$GuestUserName", (New-Object System.Security.SecureString))
+function Get-MuseRepositoryUrl {
+    param([string]$SourceRoot, [string]$ConfiguredUrl)
+    if ($ConfiguredUrl -and $ConfiguredUrl -notmatch '^<') { return $ConfiguredUrl.TrimEnd('/') }
+    $git = Get-Command git.exe -ErrorAction SilentlyContinue
+    if ($git) {
+        $url = (& $git.Source -C $SourceRoot config --get remote.origin.url 2>$null | Select-Object -First 1)
+        if ($LASTEXITCODE -eq 0 -and $url) {
+            $url = $url.Trim()
+            if ($url -match '^git@github\.com:(.+)$') { $url = 'https://github.com/' + $Matches[1] }
+            return $url.TrimEnd('/').Replace('.git', '')
+        }
     }
-    Write-Host 'Manual 模式不会把密码写入文件。请在虚拟机窗口完成 muse 本地账户创建。'
-    Start-Process -FilePath "$env:SystemRoot\System32\vmconnect.exe" -ArgumentList 'localhost', $VmName | Out-Null
-    Read-Host '完成 Windows 基础安装和 muse 账户创建后，按回车继续'
-    return Get-Credential -UserName $GuestUserName -Message '输入虚拟机 muse 账户密码（只保存在当前内存中）'
+    return '<GitHub 仓库链接>'
 }
 
-function Wait-GuestReady {
-    param([System.Management.Automation.PSCredential]$GuestCredential)
-    $deadline = (Get-Date).AddMinutes(30)
-    $lastError = $null
+function Get-MusePrivateState {
+    param([string]$Directory, [string]$VmName)
+    $path = Join-Path $Directory 'deployment-state.json'
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    try {
+        $state = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($state.VmName -eq $VmName) { return $state }
+    } catch { }
+    return $null
+}
+
+function Save-MusePrivateState {
+    param([string]$Directory, [hashtable]$State)
+    $path = Join-Path $Directory 'deployment-state.json'
+    Write-MusePrivateText -Path $path -Text ($State | ConvertTo-Json -Depth 6)
+    return $path
+}
+
+function Wait-MuseGuestSession {
+    param([string]$VmName, [pscredential]$Credential, [int]$TimeoutMinutes)
+    $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+    $lastError = ''
     while ((Get-Date) -lt $deadline) {
         try {
-            Invoke-Command -VMName $VmName -Credential $GuestCredential -ScriptBlock { $true } -ErrorAction Stop | Out-Null
-            return
+            $session = New-PSSession -VMName $VmName -Credential $Credential -ErrorAction Stop
+            $null = Invoke-Command -Session $session -ScriptBlock { $env:COMPUTERNAME } -ErrorAction Stop
+            return $session
         } catch {
             $lastError = $_.Exception.Message
-            Write-Host '等待 Windows 完成安装和首次登录…'
-            Start-Sleep -Seconds 20
+            if ($session) { Remove-PSSession $session -ErrorAction SilentlyContinue }
+            $session = $null
+            Start-Sleep -Seconds 15
         }
     }
-    throw "等待虚拟机就绪超时：$lastError"
+    throw "等待 Windows 安装和 PowerShell Direct 就绪超时（$TimeoutMinutes 分钟）：$lastError。Manual 模式请先完成安装；不会自动强制关机或重装。"
 }
 
-function Install-TailscaleClient {
-    param([System.Management.Automation.PSCredential]$GuestCredential)
-    $downloadDirectory = Join-Path $RuntimeDataPath 'Downloads'
-    New-Item -ItemType Directory -Path $downloadDirectory -Force | Out-Null
-    $installer = Join-Path $downloadDirectory 'tailscale-setup-latest.exe'
-    Write-Host '正在从 Tailscale 官方地址下载客户端（不会保存到仓库）…'
-    Invoke-WebRequest -Uri 'https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe' -OutFile $installer -UseBasicParsing -ErrorAction Stop
-    $session = New-PSSession -VMName $VmName -Credential $GuestCredential -ErrorAction Stop
+function Set-MuseGuestNetworkAndIdentity {
+    param($Session, $Plan, [string]$UserName, [securestring]$NewPassword, [bool]$EnableAutomaticLogon)
+    $plainPassword = Convert-MuseSecureString -Secure $NewPassword
     try {
-        $guestDirectory = 'C:\ProgramData\MuseWindowsVM\Tailscale'
-        Invoke-Command -Session $session -ScriptBlock {
-            param($Path)
-            New-Item -ItemType Directory -Path $Path -Force | Out-Null
-        } -ArgumentList $guestDirectory
-        $guestInstaller = Join-Path $guestDirectory 'tailscale-setup.exe'
-        Copy-Item -ToSession $session -LiteralPath $installer -Destination $guestInstaller -Force -ErrorAction Stop
-        Invoke-Command -Session $session -ScriptBlock {
-            param($Path)
-            $process = Start-Process -FilePath $Path -ArgumentList '/S' -PassThru -Wait -ErrorAction Stop
-            if ($process.ExitCode -ne 0) { throw "Tailscale 安装程序退出代码：$($process.ExitCode)" }
-        } -ArgumentList $guestInstaller -ErrorAction Stop
+        Invoke-Command -Session $Session -ScriptBlock {
+            param($Network, $Name, $Password, $AutoLogon)
+            $ErrorActionPreference = 'Stop'
+            $adapter = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and -not $_.Virtual } | Select-Object -First 1
+            if (-not $adapter) { $adapter = Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1 }
+            if (-not $adapter) { throw '客户机没有可用网卡。' }
+            Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Where-Object { $_.IPAddress -ne '127.0.0.1' } | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
+            Get-NetRoute -InterfaceIndex $adapter.ifIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+                Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
+            New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $Network.GuestAddress -PrefixLength ([int]$Network.PrefixLength) -DefaultGateway $Network.HostAddress -ErrorAction Stop | Out-Null
+            Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses @($Network.DnsServers) -ErrorAction Stop
+            Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private -ErrorAction SilentlyContinue
+
+            Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+            $secure = ConvertTo-SecureString $Password -AsPlainText -Force
+            Set-LocalUser -Name $Name -Password $secure -ErrorAction Stop
+            $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+            if ($AutoLogon) {
+                Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value '1'
+                Set-ItemProperty -Path $winlogon -Name DefaultUserName -Value $Name
+                Set-ItemProperty -Path $winlogon -Name DefaultPassword -Value $Password
+            } else {
+                Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value '0'
+                Remove-ItemProperty -Path $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
+            }
+            Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -Value 1
+            Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1
+
+            foreach ($ruleName in @('Muse RDP private networks', 'Muse ICMP private networks')) {
+                Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+            }
+            New-NetFirewallRule -DisplayName 'Muse RDP private networks' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389 -RemoteAddress @($Network.HostAddress, '100.64.0.0/10') -Profile Any | Out-Null
+            New-NetFirewallRule -DisplayName 'Muse ICMP private networks' -Direction Inbound -Action Allow -Protocol ICMPv4 -RemoteAddress @($Network.HostAddress, '100.64.0.0/10') -Profile Any | Out-Null
+            [pscustomobject]@{ Interface = $adapter.Name; Address = $Network.GuestAddress; RdpEnabled = $true; PasswordConfigured = $true }
+        } -ArgumentList $Plan, $UserName, $plainPassword, $EnableAutomaticLogon -ErrorAction Stop
     } finally {
-        Remove-PSSession $session -ErrorAction SilentlyContinue
+        $plainPassword = $null
     }
-    Write-Host 'Tailscale 客户端已安装。请由使用者在虚拟机内自行登录，脚本不会读取账号或登录状态。'
+}
+
+function Get-MuseTailscaleState {
+    param($Session)
+    Invoke-Command -Session $Session -ScriptBlock {
+        $service = Get-Service -Name Tailscale -ErrorAction SilentlyContinue
+        $executable = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+        if (-not (Test-Path -LiteralPath $executable)) { $executable = Join-Path ${env:ProgramFiles(x86)} 'Tailscale\tailscale.exe' }
+        $status = $null
+        if (Test-Path -LiteralPath $executable) {
+            $raw = (& $executable status --json 2>$null | Out-String)
+            try { $status = $raw | ConvertFrom-Json } catch { }
+        }
+        $addresses = @()
+        if ($status -and $status.TailscaleIPs) { $addresses = @($status.TailscaleIPs) }
+        $ipv4 = $addresses | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' } | Select-Object -First 1
+        [pscustomobject]@{
+            ServiceInstalled = [bool]$service
+            ServiceRunning = ($service -and $service.Status -eq 'Running')
+            BackendState = if ($status) { [string]$status.BackendState } else { 'Unknown' }
+            TailscaleIPv4 = [string]$ipv4
+        }
+    } -ErrorAction Stop
+}
+
+function Install-MuseTailscaleMsi {
+    param($Session, [string]$SourceUrl, [string]$WorkingPath, [string]$ExpectedSha256)
+    $downloadDirectory = Join-Path $WorkingPath 'downloads'
+    New-Item -ItemType Directory -Path $downloadDirectory -Force | Out-Null
+    $package = Join-Path $downloadDirectory 'tailscale-setup-amd64.msi'
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $SourceUrl -OutFile $package -TimeoutSec 300 -ErrorAction Stop
+    } catch {
+        throw "Tailscale 官方 MSI 下载失败：$($_.Exception.Message)。不会回退到 EXE 或第三方安装包。"
+    }
+    $item = Get-Item -LiteralPath $package
+    if ($item.Length -lt 1MB) { throw "Tailscale MSI 大小异常（$($item.Length) 字节），已停止安装。" }
+    $signature = Get-AuthenticodeSignature -LiteralPath $package
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Tailscale') {
+        throw "Tailscale MSI 数字签名验收失败：$($signature.Status)。"
+    }
+    $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
+    if ($ExpectedSha256 -and $hash -ne $ExpectedSha256.ToUpperInvariant()) { throw 'Tailscale MSI 与配置的 SHA256 不一致。' }
+    $guestPackage = 'C:\MuseSetup\Tailscale\tailscale-setup-amd64.msi'
+    $transfer = Copy-MuseFileToGuestWithHash -Session $Session -SourcePath $package -DestinationPath $guestPackage -MaxAttempts 3
+    $install = Invoke-Command -Session $Session -ScriptBlock {
+        param($MsiPath)
+        $log = 'C:\MuseSetup\Tailscale\msi-install.log'
+        $arguments = @('/i', "`"$MsiPath`"", '/quiet', '/norestart', '/L*v', "`"$log`"")
+        $process = Start-Process -FilePath msiexec.exe -ArgumentList $arguments -PassThru
+        if (-not $process.WaitForExit(600000)) {
+            try { $process.Kill() } catch { }
+            throw 'Tailscale MSI 安装超过 10 分钟，已结束本次 msiexec；请查看客户机安装日志。'
+        }
+        if ($process.ExitCode -notin @(0, 3010, 1641)) { throw "Tailscale MSI 安装失败，msiexec 退出代码 $($process.ExitCode)，日志：$log" }
+        $service = Get-Service -Name Tailscale -ErrorAction Stop
+        if ($service.Status -ne 'Running') { Start-Service -Name Tailscale -ErrorAction Stop }
+        [pscustomobject]@{ ExitCode = $process.ExitCode; ServiceRunning = $true; InstallLog = $log }
+    } -ArgumentList $guestPackage -ErrorAction Stop
+    [pscustomobject]@{
+        PackageBytes = $item.Length
+        Sha256 = $hash
+        SignatureValid = $true
+        TransferVerified = $transfer.Verified
+        InstallExitCode = $install.ExitCode
+        ServiceRunning = $install.ServiceRunning
+    }
+}
+
+function New-MuseDeploymentReport {
+    param($State, [string]$Directory, [string]$SourceRoot)
+    $rootFull = [IO.Path]::GetFullPath($SourceRoot).TrimEnd('\')
+    $reportFull = [IO.Path]::GetFullPath($Directory).TrimEnd('\')
+    if ($reportFull -eq $rootFull -or $reportFull.StartsWith($rootFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw '私人报告目录不能位于公开仓库内。'
+    }
+    $ip = if ($State.TailscaleIPv4) { [string]$State.TailscaleIPv4 } else { '<100.x.x.x>' }
+    $repository = if ($State.RepositoryUrl) { [string]$State.RepositoryUrl } else { '<GitHub 仓库链接>' }
+    $prompt = "我给你分了一台本地 Windows 虚拟机，仓库是 $repository，虚拟机 Tailscale 地址是 $ip，Windows 用户名是 $($State.GuestUserName)，密码私聊单独给你，你先打开仓库读 docs/muse-setup.md，按手册把远程这一套一次配好：接 Tailscale 进同一个私有网络、远程桌面连进来截图实测能看屏幕点鼠标打字、配好新消息检测和断线自动重连，只操作这台虚拟机不碰我的主桌面，涉及登录扫码验证码付款停下来叫我，配完向我汇报结果。"
+    $promptPath = Join-Path $Directory 'muse-connect-one-line.txt'
+    $credentialPath = Join-Path $Directory 'muse-credentials.txt'
+    Write-MusePrivateText -Path $promptPath -Text $prompt
+    Write-MusePrivateText -Path $credentialPath -Text ("Windows 用户名：{0}`r`nWindows 密码：{1}`r`n此文件含私密信息，不得上传 GitHub。" -f $State.GuestUserName, [string]$State.GuestPassword)
+    $complete = ($ip -notmatch '^<' -and $repository -notmatch '^<' -and [string]$State.TailscaleBackendState -eq 'Running')
+    [pscustomobject]@{ PromptPath = $promptPath; CredentialPath = $credentialPath; Complete = $complete; Status = if ($complete) { 'Ready' } else { 'NeedsLoginOrRepository' } }
 }
 
 try {
-    Assert-Administrator
+    $sourceRoot = Split-Path -Parent $PSScriptRoot
     if (-not $ConfigPath) {
         $local = Join-Path $sourceRoot 'config.local.ps1'
         $ConfigPath = if (Test-Path -LiteralPath $local) { $local } else { Join-Path $sourceRoot 'config.example.ps1' }
     }
     if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "配置文件不存在：$ConfigPath" }
+    $invocationOverrides = @{}
+    foreach ($key in $PSBoundParameters.Keys) { $invocationOverrides[$key] = $PSBoundParameters[$key] }
     . $ConfigPath
-    if ($GuestAccountMode -notin @('Manual', 'Blank')) { throw 'GuestAccountMode 只能是 Manual 或 Blank。' }
-    Enable-HyperVIfNeeded
-
-    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-    $gpu = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' } | Select-Object -First 1
-    $logical = [int]$cpu.NumberOfLogicalProcessors
-    $effectiveCpu = if ($CpuCount -gt 0) { $CpuCount } else { [Math]::Max(1, [int][Math]::Floor($logical * $CpuPercent / 100.0)) }
-    Write-Host ''
-    Write-Host '================ MuseWindowsVM 配置确认 ================'
-    Write-Host "CPU：$($cpu.Name)；主机 $logical 线程，虚拟机 $effectiveCpu 线程"
-    Write-Host "GPU：$($gpu.Name)；驱动 $($gpu.DriverVersion)；GPU-PV $GpuPercent%"
-    Write-Host "内存：$MemoryGB GB；存储：$StorageGB GB 动态扩展；虚拟机：$VmName"
-    Write-Host "账户模式：$GuestAccountMode；自动登录：$EnableAutoLogon"
-    Write-Host '范围：仅 Windows VM、资源、GPU-PV、控制面板、Tailscale 和 RDP；不安装其他应用软件。'
-    if ($GuestAccountMode -eq 'Blank') {
-        Write-Warning '空密码和关闭 NLA 会降低安全性。禁止把 3389 映射到公网，只允许通过 Tailscale 私有网络连接。'
+    foreach ($key in $invocationOverrides.Keys) { Set-Variable -Name $key -Value $invocationOverrides[$key] -Scope Local }
+    if (-not $InstallTailscale) { $SkipTailscale = $true }
+    . (Join-Path $PSScriptRoot 'scripts\Common.ps1')
+    if (-not $DeploymentReportPath -or [IO.Path]::IsPathRooted($DeploymentReportPath) -eq $false) {
+        throw '请在 config.local.ps1 设置仓库外的绝对 DeploymentReportPath。'
     }
+    $sourceRootFull = [IO.Path]::GetFullPath($sourceRoot).TrimEnd('\')
+    $reportDirectoryFull = [IO.Path]::GetFullPath($DeploymentReportPath).TrimEnd('\')
+    if ($reportDirectoryFull -eq $sourceRootFull -or $reportDirectoryFull.StartsWith($sourceRootFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'DeploymentReportPath 位于公开仓库内，已在写入任何密码或真实地址前停止。'
+    }
+    $networkPlan = Get-MuseNetworkPlan -NatPrefix $NatPrefix -HostNatAddress $HostNatAddress -GuestIpAddress $GuestIpAddress -DnsServers $GuestDnsServers
+    $repositoryUrl = Get-MuseRepositoryUrl -SourceRoot $sourceRoot -ConfiguredUrl $RepositoryUrl
+    $existingState = Get-MusePrivateState -Directory $DeploymentReportPath -VmName $VmName
+
     if ($ValidateOnly) {
-        & (Join-Path $sourceRoot 'scripts\Create-VM.ps1') -ConfigPath $ConfigPath -ValidateOnly
-        & (Join-Path $sourceRoot 'scripts\Install-GpuDriver.ps1') -ConfigPath $ConfigPath -DetectOnly
+        $createValidation = $null
+        if ($Stage -eq 'Auto') {
+            $createValidation = (& (Join-Path $PSScriptRoot 'Create-VM.ps1') -ConfigPath $ConfigPath -WindowsIsoPath $WindowsIsoPath -WindowsInstallMode $WindowsInstallMode -ValidateOnly -NoStart | ConvertFrom-Json)
+        }
+        [ordered]@{ Success = $true; Stage = $Stage; VmName = $VmName; InstallMode = $WindowsInstallMode; Network = $networkPlan; ReportDirectory = $DeploymentReportPath; RepositoryResolved = ($repositoryUrl -notmatch '^<'); CreateValidation = $createValidation } | ConvertTo-Json -Depth 6 -Compress
         exit 0
     }
-    if (-not $AcceptConfiguration) {
-        $answer = Read-Host '确认以上配置并开始？输入 YES 继续'
-        if ($answer -ne 'YES') { throw '已取消，未创建或修改虚拟机。' }
+
+    $gpuDetection = $null
+    if ($Stage -in @('Auto', 'Configure')) {
+        Assert-MuseAdministrator
+        Assert-MuseHyperVReady
+        if ($GpuPercent -gt 0) {
+            $gpuDetection = (& (Join-Path $PSScriptRoot 'Install-GpuDriver.ps1') -DetectOnly -ConfigPath $ConfigPath | ConvertFrom-Json)
+        }
     }
 
-    New-Item -ItemType Directory -Path $RuntimeDataPath -Force | Out-Null
-    $effectiveConfig = Join-Path $RuntimeDataPath 'config.local.ps1'
-    if ([IO.Path]::GetFullPath($ConfigPath) -ne [IO.Path]::GetFullPath($effectiveConfig)) {
-        Copy-Item -LiteralPath $ConfigPath -Destination $effectiveConfig -Force
-    }
-    $vm = Get-VM -Name $VmName -ErrorAction SilentlyContinue
-    if (-not $vm) {
-        & (Join-Path $sourceRoot 'scripts\Create-VM.ps1') -ConfigPath $effectiveConfig | Out-Null
-    } else {
-        Write-Host "检测到 $VmName 已存在，跳过创建，不覆盖硬盘或系统。"
-    }
-    if ((Get-VM -Name $VmName).State -ne 'Running') {
-        & (Join-Path $sourceRoot 'scripts\Configure-Resources.ps1') -Action Start -ConfigPath $effectiveConfig -FromConfig | Out-Null
+    $createResult = $null
+    if ($Stage -eq 'Auto') {
+        $createArguments = @{ ConfigPath = $ConfigPath; WindowsIsoPath = $WindowsIsoPath; WindowsInstallMode = $WindowsInstallMode; NoStart = [bool]$NoStart }
+        $createResult = (& (Join-Path $PSScriptRoot 'Create-VM.ps1') @createArguments | ConvertFrom-Json)
+        if (-not $createResult.Success) { throw 'Create-VM 未成功。' }
     }
 
-    $credential = Get-GuestCredential
-    Wait-GuestReady -GuestCredential $credential
-    Get-VMDvdDrive -VMName $VmName -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*MuseWindowsVM-Answer.iso' } | Set-VMDvdDrive -Path $null -ErrorAction SilentlyContinue
-
-    if (-not $SkipGpuDriver -and $GpuPercent -gt 0) {
-        & (Join-Path $sourceRoot 'scripts\Install-GpuDriver.ps1') -ConfigPath $effectiveConfig -Credential $credential | Out-Null
-    }
-    & (Join-Path $sourceRoot 'scripts\Install-Controller.ps1') -ConfigPath $effectiveConfig -SourceRoot $sourceRoot | Out-Null
-
-    if ($InstallTailscale -and -not $SkipTailscale) {
-        Install-TailscaleClient -GuestCredential $credential
-    }
-    if ($RunResourceTests) {
-        & (Join-Path $sourceRoot 'scripts\Test-ResourceRelease.ps1') -ConfigPath $effectiveConfig -Credential $credential
+    $controllerResult = $null
+    if ($Stage -in @('Auto', 'Configure', 'Controller')) {
+        $controllerResult = (& (Join-Path $PSScriptRoot 'Install-Controller.ps1') -ConfigPath $ConfigPath -SourceRoot $sourceRoot | ConvertFrom-Json)
+        if (-not $controllerResult.Success -or -not (Test-Path -LiteralPath $controllerResult.Executable)) { throw '控制面板编译验收失败。' }
+        if (-not $controllerResult.Shortcut -or -not (Test-Path -LiteralPath $controllerResult.Shortcut)) { throw '桌面“虚拟机”快捷方式验收失败。' }
     }
 
-    Write-Host ''
-    Write-Host 'MuseWindowsVM 安装流程完成。'
-    Write-Host '1. 桌面打开“虚拟机”：看屏幕、静默开机、正常关机。'
-    Write-Host '2. 在虚拟机里自行登录 Tailscale，再使用远程桌面连接其 Tailscale 地址。'
-    Write-Host '3. 不要映射公网 3389；其他官方软件和账号由使用者自行安装、登录。'
+    if ($Stage -eq 'Controller') {
+        [ordered]@{ Success = $true; Controller = $controllerResult } | ConvertTo-Json -Depth 6 -Compress
+        exit 0
+    }
+    if ($Stage -eq 'Auto' -and $NoStart) {
+        [ordered]@{ Success = $true; Created = $createResult; Controller = $controllerResult; Status = 'CreatedNotStarted'; Message = '未启动虚拟机；后续配置等待明确开机许可。' } | ConvertTo-Json -Depth 6 -Compress
+        exit 0
+    }
+
+    if ($Stage -in @('Auto', 'Configure')) {
+        if (-not $GuestCredential -and $existingState -and $existingState.GuestPassword) {
+            $GuestCredential = New-Object PSCredential($GuestUserName, (ConvertTo-SecureString $existingState.GuestPassword -AsPlainText -Force))
+        }
+        if (-not $GuestCredential) {
+            $initialPassword = ConvertTo-SecureString $GuestPassword -AsPlainText -Force
+            $GuestCredential = New-Object PSCredential($GuestUserName, $initialPassword)
+        }
+        $session = Wait-MuseGuestSession -VmName $VmName -Credential $GuestCredential -TimeoutMinutes $GuestInstallTimeoutMinutes
+        try {
+            $desiredPassword = $null
+            if ($existingState -and $existingState.GuestPassword) {
+                $desiredPassword = ConvertTo-SecureString $existingState.GuestPassword -AsPlainText -Force
+            } elseif ($GuestPassword) {
+                $desiredPassword = ConvertTo-SecureString $GuestPassword -AsPlainText -Force
+            } else {
+                $desiredPassword = ConvertTo-SecureString (New-MusePassword) -AsPlainText -Force
+            }
+            $guestNetwork = Set-MuseGuestNetworkAndIdentity -Session $session -Plan $networkPlan -UserName $GuestUserName -NewPassword $desiredPassword -EnableAutomaticLogon:$EnableAutoLogon
+            $state = @{
+                VmName = $VmName
+                GuestUserName = $GuestUserName
+                GuestPassword = (Convert-MuseSecureString -Secure $desiredPassword)
+                RepositoryUrl = $repositoryUrl
+                GuestNatAddress = $networkPlan.GuestAddress
+                TailscaleIPv4 = ''
+                TailscaleBackendState = 'NotInstalled'
+                GpuDriverStatus = if (-not $gpuDetection) { 'NotRequested' } elseif ($gpuDetection.HostDriverCopySupported) { 'PendingCopy' } else { 'Blocked' }
+                GpuDriverBlockReason = if ($gpuDetection) { [string]$gpuDetection.Detection } else { '' }
+                UpdatedAt = (Get-Date).ToString('s')
+            }
+            $null = Save-MusePrivateState -Directory $DeploymentReportPath -State $state
+
+            $tailscaleResult = $null
+            if (-not $SkipTailscale) {
+                $tailscaleResult = Install-MuseTailscaleMsi -Session $session -SourceUrl $TailscaleMsiUrl -WorkingPath $VmStoragePath -ExpectedSha256 $TailscaleMsiSha256
+                $tailscaleState = Get-MuseTailscaleState -Session $session
+                $state.TailscaleIPv4 = $tailscaleState.TailscaleIPv4
+                $state.TailscaleBackendState = $tailscaleState.BackendState
+                $state.TailscaleServiceRunning = $tailscaleState.ServiceRunning
+                $state.TailscalePackageSha256 = $tailscaleResult.Sha256
+                $state.TailscaleTransferVerified = $tailscaleResult.TransferVerified
+                $state.UpdatedAt = (Get-Date).ToString('s')
+                $null = Save-MusePrivateState -Directory $DeploymentReportPath -State $state
+            }
+            if ($gpuDetection) {
+                if ($gpuDetection.HostDriverCopySupported) {
+                    try {
+                        $configuredCredential = New-Object PSCredential(".\$GuestUserName", $desiredPassword)
+                        $gpuInstall = (& (Join-Path $PSScriptRoot 'Install-GpuDriver.ps1') -ConfigPath $ConfigPath -Credential $configuredCredential -NoRestart | ConvertFrom-Json)
+                        $state.GpuDriverStatus = $gpuInstall.Status
+                        $state.GpuDriverHealthy = $gpuInstall.DriverHealthy
+                        $state.GpuDriverTransferVerified = $gpuInstall.HashVerified
+                        $state.GpuDriverBlockReason = $gpuInstall.Message
+                    } catch {
+                        $state.GpuDriverStatus = 'Blocked'
+                        $state.GpuDriverHealthy = $false
+                        $state.GpuDriverBlockReason = $_.Exception.Message
+                    }
+                } else {
+                    $state.GpuDriverHealthy = $false
+                }
+                $state.UpdatedAt = (Get-Date).ToString('s')
+                $null = Save-MusePrivateState -Directory $DeploymentReportPath -State $state
+            }
+        } finally {
+            if ($session) { Remove-PSSession $session -ErrorAction SilentlyContinue }
+        }
+    }
+
+    $finalState = Get-MusePrivateState -Directory $DeploymentReportPath -VmName $VmName
+    if (-not $finalState) { throw '没有可用的私人部署状态；请先执行 Auto 或 Configure，不能编造连接话术。' }
+    $report = New-MuseDeploymentReport -State $finalState -Directory $DeploymentReportPath -SourceRoot $sourceRoot
+    [ordered]@{
+        Success = $true
+        Stage = $Stage
+        VmName = $VmName
+        ControllerCompiled = [bool]$controllerResult
+        DesktopShortcutVerified = [bool]$controllerResult
+        NatAddress = $networkPlan.GuestAddress
+        RdpTcpTest = if ($Stage -in @('Auto', 'Configure')) { Test-NetConnection -ComputerName $networkPlan.GuestAddress -Port 3389 -InformationLevel Quiet -WarningAction SilentlyContinue } else { $null }
+        TailscaleState = $finalState.TailscaleBackendState
+        GpuDriverStatus = $finalState.GpuDriverStatus
+        GpuDriverHealthy = $finalState.GpuDriverHealthy
+        MusePromptReady = $report.Complete
+        PrivateReportStatus = $report.Status
+        PrivatePromptPath = $report.PromptPath
+        PrivateCredentialPath = $report.CredentialPath
+        Message = if ($report.Complete) { '私人 Muse 连接话术已生成；密码在单独文件中，均未写入公开仓库。' } else { '安装流程完成，但 Tailscale 登录或仓库地址仍待补充；未使用旧 IP 或虚构地址。' }
+    } | ConvertTo-Json -Depth 6 -Compress
 } catch {
     Write-Error $_.Exception.Message -ErrorAction Stop
 }

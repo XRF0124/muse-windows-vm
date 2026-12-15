@@ -2,6 +2,12 @@
 config.local.ps1
 config.local.json
 resources.json
+deployment-state.json
+muse-credentials.txt
+reports/
+setup-media/
+*.upload
+*.lnk
 *.credential
 *.cred
 *password*

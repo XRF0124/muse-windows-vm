@@ -342,7 +342,7 @@ namespace MuseWindowsVM
             {
                 string result = "";
                 string error = null;
-                try { result = RunPowerShell(command, starting ? 300000 : 210000); }
+                try { result = RunPowerShell(command, 120000); }
                 catch (Exception ex) { error = ex.Message; }
                 FinishPowerOperation(starting, result, error);
             });
@@ -597,6 +597,22 @@ namespace MuseWindowsVM
             catch { return fallback; }
         }
 
+        private static void KillProcessTree(Process process)
+        {
+            try
+            {
+                ProcessStartInfo kill = new ProcessStartInfo();
+                kill.FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "taskkill.exe");
+                kill.Arguments = "/PID " + process.Id + " /T /F";
+                kill.UseShellExecute = false;
+                kill.CreateNoWindow = true;
+                kill.WindowStyle = ProcessWindowStyle.Hidden;
+                using (Process killer = Process.Start(kill)) killer.WaitForExit(10000);
+            }
+            catch { }
+            try { if (!process.HasExited) process.Kill(); } catch { }
+        }
+
         private static string RunPowerShell(string command, int timeoutMs)
         {
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
@@ -612,13 +628,17 @@ namespace MuseWindowsVM
             psi.StandardErrorEncoding = Encoding.UTF8;
             using (Process process = Process.Start(psi))
             {
-                string output = process.StandardOutput.ReadToEnd();
-                string errors = process.StandardError.ReadToEnd();
+                Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+                Task<string> errorTask = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(timeoutMs))
                 {
-                    try { process.Kill(); } catch { }
-                    throw new TimeoutException("后台操作超时");
+                    KillProcessTree(process);
+                    try { process.WaitForExit(5000); } catch { }
+                    throw new TimeoutException("后台操作超过 " + (timeoutMs / 1000) + " 秒，已结束本次 PowerShell 进程树；未执行强制关机，请检查状态后重试。");
                 }
+                Task.WaitAll(new Task[] { outputTask, errorTask }, 5000);
+                string output = outputTask.Status == TaskStatus.RanToCompletion ? outputTask.Result : "";
+                string errors = errorTask.Status == TaskStatus.RanToCompletion ? errorTask.Result : "";
                 if (process.ExitCode != 0)
                     throw new InvalidOperationException(string.IsNullOrWhiteSpace(errors) ? output : errors);
                 return output.Trim();

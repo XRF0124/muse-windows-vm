@@ -2,6 +2,9 @@
 param(
     [Parameter(Mandatory = $false)]
     [string]$ConfigPath,
+    [string]$WindowsIsoPath,
+    [ValidateSet('Unattend', 'Manual')]
+    [string]$WindowsInstallMode,
     [switch]$ValidateOnly,
     [switch]$NoStart
 )
@@ -9,6 +12,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$commonPath = Join-Path $PSScriptRoot 'Common.ps1'
+if (-not (Test-Path -LiteralPath $commonPath)) { throw "找不到公共函数：$commonPath" }
+. $commonPath
 
 function Assert-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -19,6 +25,10 @@ function Assert-Administrator {
 }
 
 function Test-HardwareRoute {
+    # 以真实 Hyper-V 管理能力为准；固件标志 False 只作提示，不能否决已能运行 Hyper-V 的主机。
+    $vmHost = Get-VMHost -ErrorAction Stop
+    $computer = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    $firmwareFlag = Get-MusePropertyValue $computer 'HyperVRequirementVirtualizationFirmwareEnabled' $null
     $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
     if ($cpu.Manufacturer -ne 'GenuineIntel' -and $cpu.Name -notmatch 'Intel') {
         throw "当前 CPU 为 $($cpu.Name)，此版本只验证 Intel CPU + NVIDIA GPU-PV 路线。"
@@ -31,13 +41,15 @@ function Test-HardwareRoute {
     }
     $nvidia = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' } | Select-Object -First 1
     if (-not $nvidia) { throw '未检测到 NVIDIA 显卡。' }
-    $partitionable = Get-VMHostPartitionableGpu -ErrorAction Stop | Where-Object { $_.Name -match 'VEN_10DE' } | Select-Object -First 1
-    if (-not $partitionable) { throw 'NVIDIA 显卡或当前驱动不支持 GPU-PV，无法继续。' }
+    $partitionable = Get-MuseNvidiaPartitionableGpu
     return [pscustomobject]@{
         CpuName = $cpu.Name
         LogicalProcessors = [int]$cpu.NumberOfLogicalProcessors
         GpuName = $nvidia.Name
         DriverVersion = $nvidia.DriverVersion
+        HyperVAvailable = ($null -ne $vmHost)
+        VirtualizationFirmwareEnabled = $firmwareFlag
+        PartitionableGpu = $partitionable
     }
 }
 
@@ -51,7 +63,7 @@ function Test-WindowsIso {
         $mounted = Mount-DiskImage -ImagePath $Path -PassThru -ErrorAction Stop
         $volume = $mounted | Get-Volume
         if (-not $volume.DriveLetter) { throw 'ISO 已挂载，但没有可用盘符。' }
-        $root = $volume.DriveLetter + ':\'
+        $root = Resolve-MuseDriveRoot -DriveLetter ([string]$volume.DriveLetter)
         $wim = Join-Path $root 'sources\install.wim'
         $esd = Join-Path $root 'sources\install.esd'
         $imagePath = if (Test-Path -LiteralPath $wim) { $wim } elseif (Test-Path -LiteralPath $esd) { $esd } else { throw 'ISO 中找不到 sources\install.wim 或 install.esd。' }
@@ -78,23 +90,24 @@ function Test-WindowsIso {
 }
 
 function New-PrivateNetwork {
+    param([object]$NetworkPlan)
     $switch = Get-VMSwitch -Name $VmSwitchName -ErrorAction SilentlyContinue
     if (-not $switch) {
         $switch = New-VMSwitch -Name $VmSwitchName -SwitchType Internal -ErrorAction Stop
     }
-    if ($switch.SwitchType -ne 'Internal' -and $switch.SwitchType -ne 'Private') {
-        throw "虚拟交换机 $VmSwitchName 已存在但不是 Internal/Private，停止以免改动现有网络。"
+    if ($switch.SwitchType -ne 'Internal') {
+        throw "虚拟交换机 $VmSwitchName 已存在但不是 Internal，停止以免改动现有网络。"
     }
     $interfaceAlias = "vEthernet ($VmSwitchName)"
-    $existingAddress = Get-NetIPAddress -InterfaceAlias $interfaceAlias -IPAddress $HostNatAddress -ErrorAction SilentlyContinue
+    $existingAddress = Get-NetIPAddress -InterfaceAlias $interfaceAlias -IPAddress $NetworkPlan.HostAddress -ErrorAction SilentlyContinue
     if (-not $existingAddress) {
-        New-NetIPAddress -InterfaceAlias $interfaceAlias -IPAddress $HostNatAddress -PrefixLength 24 -ErrorAction Stop | Out-Null
+        New-NetIPAddress -InterfaceAlias $interfaceAlias -IPAddress $NetworkPlan.HostAddress -PrefixLength $NetworkPlan.PrefixLength -ErrorAction Stop | Out-Null
     }
     $nat = Get-NetNat -Name $NatName -ErrorAction SilentlyContinue
     if (-not $nat) {
-        $conflict = Get-NetNat -ErrorAction SilentlyContinue | Where-Object { $_.InternalIPInterfaceAddressPrefix -eq $NatPrefix }
-        if ($conflict) { throw "NAT 网段 $NatPrefix 已被其他 NetNat 使用，请修改 NatPrefix。" }
-        New-NetNat -Name $NatName -InternalIPInterfaceAddressPrefix $NatPrefix -ErrorAction Stop | Out-Null
+        $conflict = Get-NetNat -ErrorAction SilentlyContinue | Where-Object { $_.InternalIPInterfaceAddressPrefix -eq $NetworkPlan.NatPrefix }
+        if ($conflict) { throw "NAT 网段 $($NetworkPlan.NatPrefix) 已被其他 NetNat 使用，请修改 NatPrefix。" }
+        New-NetNat -Name $NatName -InternalIPInterfaceAddressPrefix $NetworkPlan.NatPrefix -ErrorAction Stop | Out-Null
     }
 }
 
@@ -202,52 +215,42 @@ $autoLogonBlock
 "@
 }
 
-function New-AnswerIso {
-    param([string]$Xml, [string]$WorkingDirectory, [string]$IsoPath)
-    $sourceDirectory = Join-Path $WorkingDirectory 'answer-iso'
-    New-Item -ItemType Directory -Path $sourceDirectory -Force | Out-Null
-    $xmlPath = Join-Path $sourceDirectory 'autounattend.xml'
-    [IO.File]::WriteAllText($xmlPath, $Xml, (New-Object System.Text.UTF8Encoding($true)))
-    $builderSource = @'
-using System;
-using System.IO;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
-public static class MuseIsoBuilder {
-    public static void Build(string source, string isoPath, string volume) {
-        Type type = Type.GetTypeFromProgID("IMAPI2FS.MsftFileSystemImage");
-        if (type == null) throw new InvalidOperationException("Windows IMAPI2FS is unavailable.");
-        object image = Activator.CreateInstance(type);
-        type.InvokeMember("FileSystemsToCreate", BindingFlags.SetProperty, null, image, new object[]{3});
-        type.InvokeMember("VolumeName", BindingFlags.SetProperty, null, image, new object[]{volume});
-        object root = type.InvokeMember("Root", BindingFlags.GetProperty, null, image, null);
-        root.GetType().InvokeMember("AddTree", BindingFlags.InvokeMethod, null, root, new object[]{source, false});
-        object result = type.InvokeMember("CreateResultImage", BindingFlags.InvokeMethod, null, image, null);
-        object streamObject = result.GetType().InvokeMember("ImageStream", BindingFlags.GetProperty, null, result, null);
-        IStream stream = (IStream)streamObject;
-        FileStream output = File.Create(isoPath);
-        try {
-            byte[] buffer = new byte[1048576];
-            IntPtr readCount = Marshal.AllocHGlobal(4);
-            try {
-                while (true) {
-                    Marshal.WriteInt32(readCount, 0);
-                    stream.Read(buffer, buffer.Length, readCount);
-                    int count = Marshal.ReadInt32(readCount);
-                    if (count <= 0) break;
-                    output.Write(buffer, 0, count);
-                }
-            } finally { Marshal.FreeHGlobal(readCount); }
-        } finally { output.Close(); }
-        Marshal.FinalReleaseComObject(streamObject);
-        Marshal.FinalReleaseComObject(result);
-        Marshal.FinalReleaseComObject(image);
-    }
+function Resolve-Oscdimg {
+    $command = Get-Command 'oscdimg.exe' -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $adkPath = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\amd64\Oscdimg\oscdimg.exe'
+    if (Test-Path -LiteralPath $adkPath) { return $adkPath }
+    throw 'Unattend 模式需要微软 Windows ADK 部署工具中的 oscdimg.exe，用于把 autounattend.xml 放到本地重打包安装介质根目录。请安装官方 ADK，或在 config.local.ps1 改为 WindowsInstallMode=Manual。ADK：https://learn.microsoft.com/windows-hardware/get-started/adk-install'
 }
-'@
-    Add-Type -TypeDefinition $builderSource -Language CSharp -ErrorAction Stop
-    [MuseIsoBuilder]::Build($sourceDirectory, $IsoPath, 'MUSEVM')
+
+function New-BootableAnswerIso {
+    param([string]$Xml, [string]$OfficialIsoPath, [string]$WorkingDirectory, [string]$IsoPath)
+    $oscdimg = Resolve-Oscdimg
+    $mediaDirectory = Join-Path $WorkingDirectory 'setup-media'
+    if (Test-Path -LiteralPath $mediaDirectory) { Remove-Item -LiteralPath $mediaDirectory -Recurse -Force -ErrorAction Stop }
+    New-Item -ItemType Directory -Path $mediaDirectory -Force | Out-Null
+    $mounted = $null
+    try {
+        $mounted = Mount-DiskImage -ImagePath $OfficialIsoPath -PassThru -ErrorAction Stop
+        $volume = $mounted | Get-Volume
+        $root = Resolve-MuseDriveRoot -DriveLetter ([string]$volume.DriveLetter)
+        Copy-Item -Path (Join-Path $root '*') -Destination $mediaDirectory -Recurse -Force -ErrorAction Stop
+    } finally {
+        if ($mounted) { Dismount-DiskImage -ImagePath $OfficialIsoPath -ErrorAction SilentlyContinue | Out-Null }
+    }
+    $xmlPath = Join-Path $mediaDirectory 'autounattend.xml'
+    [IO.File]::WriteAllText($xmlPath, $Xml, (New-Object System.Text.UTF8Encoding($true)))
+    $biosBoot = Join-Path $mediaDirectory 'boot\etfsboot.com'
+    $efiBoot = Join-Path $mediaDirectory 'efi\microsoft\boot\efisys.bin'
+    if (-not (Test-Path -LiteralPath $biosBoot) -or -not (Test-Path -LiteralPath $efiBoot)) {
+        throw '官方 ISO 缺少 BIOS/UEFI 启动文件，已停止重打包。请使用微软官方 Windows 11 ISO。'
+    }
+    if (Test-Path -LiteralPath $IsoPath) { Remove-Item -LiteralPath $IsoPath -Force -ErrorAction Stop }
+    $bootData = "2#p0,e,b`"$biosBoot`"#pEF,e,b`"$efiBoot`""
+    & $oscdimg "-bootdata:$bootData" -o -m -u2 -udfver102 $mediaDirectory $IsoPath
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $IsoPath)) {
+        throw "oscdimg 重打包失败，退出代码 $LASTEXITCODE。未创建可启动应答介质。"
+    }
 }
 
 try {
@@ -257,23 +260,37 @@ try {
         $ConfigPath = if (Test-Path -LiteralPath $local) { $local } else { Join-Path (Split-Path -Parent $PSScriptRoot) 'config.example.ps1' }
     }
     if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "配置文件不存在：$ConfigPath" }
+    $invocationOverrides = @{}
+    foreach ($key in $PSBoundParameters.Keys) { $invocationOverrides[$key] = $PSBoundParameters[$key] }
     . $ConfigPath
+    foreach ($key in $invocationOverrides.Keys) { Set-Variable -Name $key -Value $invocationOverrides[$key] -Scope Local }
+    if (-not $WindowsIsoPath) { $WindowsIsoPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'Windows.iso' }
+    if ($WindowsIsoPath -notlike '*.iso') { throw "WindowsIsoPath 必须指向 .iso 文件：$WindowsIsoPath" }
     if ($VmName -notmatch '^[A-Za-z0-9-]{1,15}$') { throw 'VmName 需为 1 到 15 位字母、数字或连字符，以同时满足 Windows ComputerName 要求。' }
     if ($GuestAccountMode -notin @('Manual', 'Blank')) { throw 'GuestAccountMode 只能是 Manual 或 Blank。' }
+    if (-not $WindowsInstallMode) { $WindowsInstallMode = 'Unattend' }
+    if ($WindowsInstallMode -notin @('Unattend', 'Manual')) { throw 'WindowsInstallMode 只能是 Unattend 或 Manual。' }
     if ($GuestAccountMode -eq 'Manual' -and $EnableAutoLogon) { throw 'Manual 模式不保存密码，因此不能自动配置自动登录。请关闭 EnableAutoLogon 或明确选择 Blank。' }
     if ($CpuPercent -lt 1 -or $CpuPercent -gt 100 -or $CpuCount -lt 0) { throw 'CPU 配置无效。' }
-    if ($MemoryGB -lt 4 -or $StorageGB -lt 64 -or $GpuPercent -lt 0 -or $GpuPercent -gt 100) { throw '内存、存储或 GPU 配置无效。' }
+    if ($MemoryGB -lt 4 -or $StorageGB -lt 64 -or $GpuPercent -lt 0 -or $GpuPercent -gt 100 -or $HostMinimumFreeMemoryGB -lt 0) { throw '内存、存储、主机保留内存或 GPU 配置无效。' }
     if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { throw 'Hyper-V PowerShell 模块不可用。请先运行 install.ps1 启用 Hyper-V。' }
+    if (-not $GuestDnsServers -or $GuestDnsServers.Count -eq 0) { $GuestDnsServers = @('1.1.1.1', '8.8.8.8') }
+    $networkPlan = Get-MuseNetworkPlan -NatPrefix $NatPrefix -HostNatAddress $HostNatAddress -GuestIpAddress $GuestIpAddress -DnsServers $GuestDnsServers
 
     $hardware = Test-HardwareRoute
     $hostMemoryGB = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
     if ($MemoryGB -gt ([Math]::Floor($hostMemoryGB) - $HostMinimumFreeMemoryGB)) { throw '虚拟机内存会给主机留下过少内存，已停止。' }
+    $memoryPreflight = $null
+    if (-not $NoStart -or $ValidateOnly) {
+        $memoryPreflight = Assert-MuseMemoryStartAvailable -RequestedBytes ([uint64]$MemoryGB * 1GB) -HostReserveBytes ([uint64]$HostMinimumFreeMemoryGB * 1GB) -ExcludeVmName $VmName
+    }
     $logical = [int]$hardware.LogicalProcessors
     $effectiveCpu = if ($CpuCount -gt 0) { $CpuCount } else { [Math]::Max(1, [int][Math]::Floor($logical * $CpuPercent / 100.0)) }
     if ($effectiveCpu -gt $logical) { throw 'CpuCount 超过主机逻辑处理器数。' }
     $selectedImage = Test-WindowsIso -Path $WindowsIsoPath -ImageName $WindowsImageName
     # 自动应答文件必须使用 ISO 中的真实版本名，不能写入 auto。
     $WindowsImageName = $selectedImage.ImageName
+    $oscdimgPath = if ($WindowsInstallMode -eq 'Unattend') { Resolve-Oscdimg } else { $null }
 
     if ($ValidateOnly) {
         [ordered]@{
@@ -288,6 +305,15 @@ try {
             StorageGB = $StorageGB
             GpuPercent = $GpuPercent
             HyperV = 'Available'
+            HyperVAvailable = $hardware.HyperVAvailable
+            VirtualizationFirmwareEnabled = $hardware.VirtualizationFirmwareEnabled
+            FirmwareFlagPolicy = 'Informational only; operational Hyper-V is authoritative'
+            WindowsInstallMode = $WindowsInstallMode
+            OscdimgPath = $oscdimgPath
+            NatPrefix = $networkPlan.NatPrefix
+            HostNatAddress = $networkPlan.HostAddress
+            GuestIpAddress = $networkPlan.GuestAddress
+            AvailableMemoryBytes = if ($memoryPreflight) { $memoryPreflight.AvailableBytes } else { $null }
         } | ConvertTo-Json -Compress
         exit 0
     }
@@ -296,7 +322,7 @@ try {
     New-Item -ItemType Directory -Path $VmStoragePath -Force | Out-Null
     $vhdPath = Join-Path $VmStoragePath ($VmName + '.vhdx')
     if (Test-Path -LiteralPath $vhdPath) { throw "虚拟硬盘已存在：$vhdPath。未覆盖。" }
-    New-PrivateNetwork
+    New-PrivateNetwork -NetworkPlan $networkPlan
     $vm = New-VM -Name $VmName -Generation 2 -MemoryStartupBytes ([uint64]$MemoryGB * 1GB) `
         -NewVHDPath $vhdPath -NewVHDSizeBytes ([uint64]$StorageGB * 1GB) -SwitchName $VmSwitchName -ErrorAction Stop
     Set-VMMemory -VMName $VmName -DynamicMemoryEnabled $false -ErrorAction Stop
@@ -305,25 +331,22 @@ try {
     Set-VMFirmware -VMName $VmName -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows -ErrorAction Stop
     Set-VMKeyProtector -VMName $VmName -NewLocalKeyProtector -ErrorAction Stop
     Enable-VMTPM -VMName $VmName -ErrorAction Stop
-    if ($GpuPercent -gt 0) {
-        Add-VMGpuPartitionAdapter -VMName $VmName -ErrorAction Stop
-        $quota = [uint64]($GpuPercent * 10000000)
-        Set-VMGpuPartitionAdapter -VMName $VmName `
-            -MinPartitionVRAM 0 -MaxPartitionVRAM $quota -OptimalPartitionVRAM $quota `
-            -MinPartitionEncode 0 -MaxPartitionEncode $quota -OptimalPartitionEncode $quota `
-            -MinPartitionDecode 0 -MaxPartitionDecode $quota -OptimalPartitionDecode $quota `
-            -MinPartitionCompute 0 -MaxPartitionCompute $quota -OptimalPartitionCompute $quota -ErrorAction Stop
-    }
+    $gpuResult = Set-MuseGpuPartition -VmName $VmName -GpuPercent $GpuPercent -PartitionableGpu $hardware.PartitionableGpu
 
-    $answerIso = Join-Path $VmStoragePath 'MuseWindowsVM-Answer.iso'
-    $xml = New-UnattendXml
-    New-AnswerIso -Xml $xml -WorkingDirectory $VmStoragePath -IsoPath $answerIso
-    $bootDvd = Add-VMDvdDrive -VMName $VmName -Path $WindowsIsoPath -Passthru -ErrorAction Stop
-    Add-VMDvdDrive -VMName $VmName -Path $answerIso -ErrorAction Stop | Out-Null
+    $setupIso = $WindowsIsoPath
+    if ($WindowsInstallMode -eq 'Unattend') {
+        $setupIso = Join-Path $VmStoragePath 'MuseWindowsVM-Setup.iso'
+        $xml = New-UnattendXml
+        New-BootableAnswerIso -Xml $xml -OfficialIsoPath $WindowsIsoPath -WorkingDirectory $VmStoragePath -IsoPath $setupIso
+    }
+    $bootDvd = Add-VMDvdDrive -VMName $VmName -Path $setupIso -Passthru -ErrorAction Stop
     Set-VMFirmware -VMName $VmName -FirstBootDevice $bootDvd -ErrorAction Stop
     Set-VMHost -EnableEnhancedSessionMode $true -ErrorAction Stop
     Get-VMIntegrationService -VMName $VmName | Where-Object { $_.Name -match '来宾服务接口|Guest Service Interface' } | Enable-VMIntegrationService -ErrorAction SilentlyContinue
-    if (-not $NoStart) { Start-VM -Name $VmName -ErrorAction Stop | Out-Null }
+    if (-not $NoStart) {
+        Assert-MuseMemoryStartAvailable -RequestedBytes ([uint64]$MemoryGB * 1GB) -HostReserveBytes ([uint64]$HostMinimumFreeMemoryGB * 1GB) -ExcludeVmName $VmName | Out-Null
+        Start-VM -Name $VmName -ErrorAction Stop | Out-Null
+    }
     [ordered]@{
         Success = $true
         VmName = $VmName
@@ -333,8 +356,13 @@ try {
         StorageGB = $StorageGB
         DynamicVhd = $true
         GpuPercent = $GpuPercent
+        GpuVramBytes = $gpuResult.VramBytes
+        GpuResourceQuota = $gpuResult.ResourceQuota
+        WindowsInstallMode = $WindowsInstallMode
+        NatPrefix = $networkPlan.NatPrefix
+        GuestIpAddress = $networkPlan.GuestAddress
         Started = -not $NoStart
-        NextStep = 'Windows 安装完成后，安装匹配驱动、控制面板和 Tailscale；账户登录由使用者完成。'
+        NextStep = 'Windows 安装完成后配置客户机静态网络、驱动、控制面板和 Tailscale；账户登录由使用者完成。'
     } | ConvertTo-Json -Compress
 } catch {
     Write-Error $_.Exception.Message -ErrorAction Stop

@@ -18,6 +18,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$commonPath = Join-Path $PSScriptRoot 'Common.ps1'
+if (-not (Test-Path -LiteralPath $commonPath)) { throw "找不到公共函数：$commonPath" }
+. $commonPath
 $overrideValues = @{
     CpuPercent = $CpuPercent
     CpuCount = $CpuCount
@@ -63,11 +66,7 @@ function Get-NvidiaPartitionableGpu {
     if ($amd) {
         throw '检测到 AMD 显卡。当前版本只支持 Intel CPU + NVIDIA GPU-PV，已停止，不会套用 NVIDIA 配置。'
     }
-    $gpu = Get-VMHostPartitionableGpu -ErrorAction Stop | Where-Object { $_.Name -match 'VEN_10DE' } | Select-Object -First 1
-    if (-not $gpu) {
-        throw '未检测到支持 GPU-PV 的 NVIDIA 显卡，或当前驱动不支持 GPU 分区。'
-    }
-    return $gpu
+    return Get-MuseNvidiaPartitionableGpu
 }
 
 function Resolve-EffectiveCpuCount {
@@ -140,21 +139,8 @@ function Apply-ResourceSettings {
     Set-VMMemory -VMName $VmName -DynamicMemoryEnabled $false -StartupBytes ([uint64]$Settings.MemoryGB * 1GB) -ErrorAction Stop
     Set-VM -VMName $VmName -CheckpointType Disabled -AutomaticCheckpointsEnabled $false -ErrorAction Stop
 
-    if ([int]$Settings.GpuPercent -eq 0) {
-        if (Get-VMGpuPartitionAdapter -VMName $VmName -ErrorAction SilentlyContinue) {
-            Remove-VMGpuPartitionAdapter -VMName $VmName -ErrorAction Stop
-        }
-    } else {
-        if (-not (Get-VMGpuPartitionAdapter -VMName $VmName -ErrorAction SilentlyContinue)) {
-            Add-VMGpuPartitionAdapter -VMName $VmName -ErrorAction Stop
-        }
-        $quota = [uint64]([int]$Settings.GpuPercent * 10000000)
-        Set-VMGpuPartitionAdapter -VMName $VmName `
-            -MinPartitionVRAM 0 -MaxPartitionVRAM $quota -OptimalPartitionVRAM $quota `
-            -MinPartitionEncode 0 -MaxPartitionEncode $quota -OptimalPartitionEncode $quota `
-            -MinPartitionDecode 0 -MaxPartitionDecode $quota -OptimalPartitionDecode $quota `
-            -MinPartitionCompute 0 -MaxPartitionCompute $quota -OptimalPartitionCompute $quota -ErrorAction Stop
-    }
+    $partitionable = if ([int]$Settings.GpuPercent -gt 0) { Get-NvidiaPartitionableGpu } else { $null }
+    $gpuResult = Set-MuseGpuPartition -VmName $VmName -GpuPercent ([int]$Settings.GpuPercent) -PartitionableGpu $partitionable
 
     $disk = Get-VMHardDiskDrive -VMName $VmName | Select-Object -First 1
     if (-not $disk) { throw '虚拟机没有虚拟硬盘，无法验证存储配置。' }
@@ -172,6 +158,9 @@ function Apply-ResourceSettings {
         EffectiveCpuCount = $effectiveCpu
         StorageExpanded = $expanded
         DiskPath = $disk.Path
+        GpuVramBytes = $gpuResult.VramBytes
+        GpuResourceQuota = $gpuResult.ResourceQuota
+        GpuReadbackVerified = $gpuResult.ReadbackVerified
     }
 }
 
@@ -213,12 +202,16 @@ function Write-Result {
 try {
     $ConfigPath = Resolve-ConfigPath -Path $ConfigPath
     if (-not (Test-Path -LiteralPath $ConfigPath)) { throw "配置文件不存在：$ConfigPath" }
+    $invocationOverrides = @{}
+    foreach ($key in $PSBoundParameters.Keys) { $invocationOverrides[$key] = $PSBoundParameters[$key] }
     . $ConfigPath
+    foreach ($key in $invocationOverrides.Keys) { Set-Variable -Name $key -Value $invocationOverrides[$key] -Scope Local }
     if (-not $SettingsPath) { $SettingsPath = Join-Path $RuntimeDataPath 'resources.json' }
     $vm = Get-VM -Name $VmName -ErrorAction Stop
     $hostCs = Get-CimInstance Win32_ComputerSystem
     $hostLogical = [int]$hostCs.NumberOfLogicalProcessors
     $hostMemoryGB = [double]$hostCs.TotalPhysicalMemory / 1GB
+    $availableMemoryBytes = [uint64](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
 
     if ($Action -eq 'Get') {
         $settings = Get-ResourceSettings -ForceConfig:$FromConfig
@@ -232,6 +225,7 @@ try {
             State = $vm.State.ToString()
             HostLogicalProcessors = $hostLogical
             HostMemoryGB = [Math]::Round($hostMemoryGB, 1)
+            AvailableMemoryGB = [Math]::Round($availableMemoryBytes / 1GB, 2)
             EffectiveCpuCount = Resolve-EffectiveCpuCount -Settings $settings -HostLogicalProcessors $hostLogical
             CpuPercent = [int]$settings.CpuPercent
             CpuCount = [int]$settings.CpuCount
@@ -292,6 +286,7 @@ try {
         $applied = $null
         if ($vm.State -ne 'Running') {
             if ($vm.State -ne 'Off') { throw "虚拟机当前状态为 $($vm.State)，不能安全开机。" }
+            Assert-MuseMemoryStartAvailable -RequestedBytes ([uint64]$settings.MemoryGB * 1GB) -HostReserveBytes ([uint64]$HostMinimumFreeMemoryGB * 1GB) -ExcludeVmName $VmName | Out-Null
             $applied = Apply-ResourceSettings -Settings $settings -HostLogicalProcessors $hostLogical -HostMemoryGB $hostMemoryGB
             Start-VM -Name $VmName -ErrorAction Stop | Out-Null
         }
@@ -314,10 +309,8 @@ try {
     if ($Action -eq 'Stop') {
         if ($vm.State -ne 'Off') {
             Assert-PowerActionConsent -Description "即将正常关闭虚拟机 $VmName" -AlreadyAccepted:$AcceptPowerAction
-            Stop-VM -Name $VmName -ErrorAction Stop
+            Stop-MuseVmGracefully -VmName $VmName -TimeoutSeconds 30 -MaxAttempts 3 | Out-Null
         }
-        $deadline = (Get-Date).AddMinutes(3)
-        while ((Get-VM -Name $VmName).State -ne 'Off' -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
         $vm = Get-VM -Name $VmName
         if ($vm.State -ne 'Off') { throw '正常关机等待超时；未执行强制关机。' }
         $memoryReleased = $vm.MemoryAssigned -eq 0
