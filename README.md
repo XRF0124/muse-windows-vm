@@ -75,10 +75,24 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\install.ps1 -ValidateOnly
 ```
 
+### Windows 安装路线
+
+**路线 A：Unattend 无人值守（默认）** 需要微软官方 Windows ADK 中的 **Deployment Tools / oscdimg.exe**，用于把 Autounattend.xml 重打包进可启动 ISO。未安装时，预检会在创建虚拟机之前明确停止并给出微软 ADK 下载入口，不会卡在半路。部署 AI 可在使用者同意后安装微软官方 ADK 部署工具，不使用来源不明的 oscdimg。首次 Blank 模式保持 `$GuestPassword=''`，主流程会在 PowerShell Direct 就绪后生成随机强密码。
+
+**路线 B：Manual 手动安装（不安装 ADK）** 必须在 `config.local.ps1` 中同时设置：
+
+```powershell
+$WindowsInstallMode = 'Manual'
+$GuestAccountMode = 'Manual'
+$EnableAutoLogon = $false
+```
+
+先执行 `.\install.ps1 -NoStart` 创建虚拟机；得到使用者明确的开机许可后再启动，由使用者完成 Windows OOBE 并创建与 `$GuestUserName` 同名的账户。随后在使用者本机通过 `Get-Credential` 输入凭据，再执行 `.\install.ps1 -Stage Configure -GuestCredential $credential`。不要改回 Blank 假装账户已存在。Manual 路线不保存 OOBE 密码，也不会自动开启自动登录。
+
 主流程依次完成：Hyper-V 检查、创建虚拟机、编译控制面板并验收桌面“虚拟机”入口、配置客户机静态 NAT/RDP、安装 Tailscale MSI、生成仓库外私人报告。已有虚拟机可运行 `.\install.ps1 -Stage Configure`；只验收控制面板可运行 `-Stage Controller`。
 
 - Hyper-V 按需启用时始终使用 `-NoRestart`。需要重启时只提示使用者自行操作，脚本不重启、断电或注销主机。
-- 默认 `Unattend` 模式把 `autounattend.xml` 注入本地复制的官方安装介质根目录，再用微软 ADK 的 `oscdimg.exe` 重打包，不再依赖第二张 Answer ISO。未安装 ADK 时会明确停止，可改用 `WindowsInstallMode = 'Manual'`。
+- Unattend 会把 `autounattend.xml` 注入本地复制的官方安装介质根目录，再用微软 ADK 的 `oscdimg.exe` 重打包；ADK 与 Manual 的完整选择步骤见上节。
 - 创建前和真正 `Start-VM` 前都会检查当前可用内存与其他运行中虚拟机的占用；不足时提前报告，不硬启动。
 - 默认 Blank 仅用于首次无人值守。客户机就绪后，主流程设置随机强密码并同步自动登录；真实密码只写入仓库外的私人凭据文件。
 - 所有中文 PowerShell 脚本统一使用 **UTF-8 BOM**，避免 PowerShell 5.1 按本地代码页误读中文。
@@ -118,8 +132,14 @@ Set-ExecutionPolicy -Scope Process Bypass
 登录和交接按这几步走，部署 AI 必须一步步说清、不能跳步：
 
 1. 部署 AI 在虚拟机里装好 Tailscale 后停下来，叫使用者自己打开虚拟机里的 Tailscale，登录和 Muse 同一个 Tailscale 账号，加入同一个私有网络；部署 AI 不替使用者登录、不索要密码或验证码。
-2. 使用者登录完，回到部署对话里告诉部署 AI「Tailscale 登录好了」。
-3. 部署 AI 重新读取虚拟机的 Tailscale 状态，确认 Connected，并读出虚拟机的 Tailscale 地址（100.x.x.x）；没登录成功就继续停在未完成，不许编造地址、不许复用旧地址。
+2. 使用者登录完，回到部署对话里告诉部署 AI「Tailscale 登录好了」。部署 AI 使用同一份本地配置执行：
+
+   ```powershell
+   .\install.ps1 -Stage ResumeAfterTailscale
+   ```
+
+   这个阶段只回读状态，不替登录、不自动开机、不重新安装 MSI。
+3. 部署 AI 重新读取虚拟机的 Tailscale 状态；只有 Tailscale 服务运行、`BackendState=Running`、`Self.Online=true` 且读到本机 100.x.x.x 地址，才确认 **Connected**。没登录成功就继续停在未完成，不许编造地址、不许复用旧地址。
 4. 部署 AI 把仓库链接、虚拟机 Tailscale 地址、Windows 用户名填进一句话连接提示词，完整发给使用者；密码单独一行发，不写进提示词正文。
 5. 使用者把这句完整提示词复制发给 Muse，密码私聊单独发；Muse 按 `docs/muse-setup.md` 接入同一个私有网络、远程桌面连进虚拟机并实测。
 

@@ -92,21 +92,27 @@ function Test-WindowsIso {
 function New-PrivateNetwork {
     param([object]$NetworkPlan)
     $switch = Get-VMSwitch -Name $VmSwitchName -ErrorAction SilentlyContinue
+    if ($switch -and $switch.SwitchType -ne 'Internal') {
+        throw "虚拟交换机 $VmSwitchName 已存在但不是 Internal，停止以免改动现有网络。"
+    }
+    $nat = Get-NetNat -Name $NatName -ErrorAction SilentlyContinue
+    if ($nat -and $nat.InternalIPInterfaceAddressPrefix -ne $NetworkPlan.NatPrefix) {
+        throw "NAT $NatName 已使用 $($nat.InternalIPInterfaceAddressPrefix)，与本次配置 $($NetworkPlan.NatPrefix) 不一致。已停止，未修改现有 NAT；请复用现有网段，或换一个不冲突的 NAT 名称和网段。"
+    }
+    if (-not $nat) {
+        $conflict = Get-NetNat -ErrorAction SilentlyContinue | Where-Object { $_.InternalIPInterfaceAddressPrefix -eq $NetworkPlan.NatPrefix }
+        if ($conflict) { throw "NAT 网段 $($NetworkPlan.NatPrefix) 已被其他 NetNat 使用，请修改 NatPrefix。" }
+    }
+
     if (-not $switch) {
         $switch = New-VMSwitch -Name $VmSwitchName -SwitchType Internal -ErrorAction Stop
-    }
-    if ($switch.SwitchType -ne 'Internal') {
-        throw "虚拟交换机 $VmSwitchName 已存在但不是 Internal，停止以免改动现有网络。"
     }
     $interfaceAlias = "vEthernet ($VmSwitchName)"
     $existingAddress = Get-NetIPAddress -InterfaceAlias $interfaceAlias -IPAddress $NetworkPlan.HostAddress -ErrorAction SilentlyContinue
     if (-not $existingAddress) {
         New-NetIPAddress -InterfaceAlias $interfaceAlias -IPAddress $NetworkPlan.HostAddress -PrefixLength $NetworkPlan.PrefixLength -ErrorAction Stop | Out-Null
     }
-    $nat = Get-NetNat -Name $NatName -ErrorAction SilentlyContinue
     if (-not $nat) {
-        $conflict = Get-NetNat -ErrorAction SilentlyContinue | Where-Object { $_.InternalIPInterfaceAddressPrefix -eq $NetworkPlan.NatPrefix }
-        if ($conflict) { throw "NAT 网段 $($NetworkPlan.NatPrefix) 已被其他 NetNat 使用，请修改 NatPrefix。" }
         New-NetNat -Name $NatName -InternalIPInterfaceAddressPrefix $NetworkPlan.NatPrefix -ErrorAction Stop | Out-Null
     }
 }

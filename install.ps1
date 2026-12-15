@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('Auto', 'Configure', 'Controller', 'Report')]
+    [ValidateSet('Auto', 'Configure', 'Controller', 'ResumeAfterTailscale', 'Report')]
     [string]$Stage = 'Auto',
     [string]$ConfigPath,
     [string]$WindowsIsoPath,
@@ -99,6 +99,24 @@ function Save-MusePrivateState {
     return $path
 }
 
+function Save-MuseControllerResourceSettings {
+    param([string]$RuntimePath)
+    $path = Join-Path $RuntimePath 'resources.json'
+    $settings = [ordered]@{
+        CpuPercent = [int]$CpuPercent
+        CpuCount = [int]$CpuCount
+        MemoryGB = [int]$MemoryGB
+        StorageGB = [int]$StorageGB
+        GpuPercent = [int]$GpuPercent
+    }
+    Write-MusePrivateText -Path $path -Text ($settings | ConvertTo-Json -Compress)
+    $readback = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($name in @('CpuPercent', 'CpuCount', 'MemoryGB', 'StorageGB', 'GpuPercent')) {
+        if ([int]$readback.$name -ne [int]$settings[$name]) { throw "控制面板资源配置回读不一致：$name" }
+    }
+    return $path
+}
+
 function Wait-MuseGuestSession {
     param([string]$VmName, [pscredential]$Credential, [int]$TimeoutMinutes)
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
@@ -163,9 +181,31 @@ function Set-MuseGuestNetworkAndIdentity {
     }
 }
 
+function Convert-MuseTailscaleStatus {
+    param([bool]$ServiceInstalled, [bool]$ServiceRunning, [object]$Status)
+    $addresses = @()
+    $online = $false
+    if ($Status -and $Status.Self) {
+        if ($Status.Self.TailscaleIPs) { $addresses = @($Status.Self.TailscaleIPs) }
+        if ($Status.Self.PSObject.Properties.Name -contains 'Online') { $online = [bool]$Status.Self.Online }
+    }
+    if (-not $addresses.Count -and $Status -and $Status.TailscaleIPs) { $addresses = @($Status.TailscaleIPs) }
+    $ipv4 = $addresses | Where-Object { $_ -match '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$' } | Select-Object -First 1
+    $backendState = if ($Status) { [string]$Status.BackendState } else { 'Unknown' }
+    $connected = [bool]($ServiceRunning -and $online -and $backendState -eq 'Running' -and $ipv4)
+    [pscustomobject]@{
+        ServiceInstalled = $ServiceInstalled
+        ServiceRunning = $ServiceRunning
+        BackendState = $backendState
+        Online = $online
+        Connected = $connected
+        TailscaleIPv4 = [string]$ipv4
+    }
+}
+
 function Get-MuseTailscaleState {
     param($Session)
-    Invoke-Command -Session $Session -ScriptBlock {
+    $guestState = Invoke-Command -Session $Session -ScriptBlock {
         $service = Get-Service -Name Tailscale -ErrorAction SilentlyContinue
         $executable = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
         if (-not (Test-Path -LiteralPath $executable)) { $executable = Join-Path ${env:ProgramFiles(x86)} 'Tailscale\tailscale.exe' }
@@ -174,16 +214,13 @@ function Get-MuseTailscaleState {
             $raw = (& $executable status --json 2>$null | Out-String)
             try { $status = $raw | ConvertFrom-Json } catch { }
         }
-        $addresses = @()
-        if ($status -and $status.TailscaleIPs) { $addresses = @($status.TailscaleIPs) }
-        $ipv4 = $addresses | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' } | Select-Object -First 1
         [pscustomobject]@{
             ServiceInstalled = [bool]$service
-            ServiceRunning = ($service -and $service.Status -eq 'Running')
-            BackendState = if ($status) { [string]$status.BackendState } else { 'Unknown' }
-            TailscaleIPv4 = [string]$ipv4
+            ServiceRunning = [bool]($service -and $service.Status -eq 'Running')
+            Status = $status
         }
     } -ErrorAction Stop
+    return Convert-MuseTailscaleStatus -ServiceInstalled $guestState.ServiceInstalled -ServiceRunning $guestState.ServiceRunning -Status $guestState.Status
 }
 
 function Install-MuseTailscaleMsi {
@@ -244,7 +281,7 @@ function New-MuseDeploymentReport {
     $credentialPath = Join-Path $Directory 'muse-credentials.txt'
     Write-MusePrivateText -Path $promptPath -Text $prompt
     Write-MusePrivateText -Path $credentialPath -Text ("Windows 用户名：{0}`r`nWindows 密码：{1}`r`n此文件含私密信息，不得上传 GitHub。" -f $State.GuestUserName, [string]$State.GuestPassword)
-    $complete = ($ip -notmatch '^<' -and $repository -notmatch '^<' -and [string]$State.TailscaleBackendState -eq 'Running')
+    $complete = ($ip -match '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$' -and $repository -notmatch '^<' -and [bool]$State.TailscaleConnected -and [string]$State.GuestUserName)
     [pscustomobject]@{ PromptPath = $promptPath; CredentialPath = $credentialPath; Complete = $complete; Status = if ($complete) { 'Ready' } else { 'NeedsLoginOrRepository' } }
 }
 
@@ -303,12 +340,22 @@ try {
             $gpuDetection = (& (Join-Path $PSScriptRoot 'scripts\Install-GpuDriver.ps1') -DetectOnly -ConfigPath $ConfigPath | ConvertFrom-Json)
         }
     }
+    if ($Stage -eq 'ResumeAfterTailscale') {
+        Assert-MuseAdministrator
+        Assert-MuseHyperVReady
+        $resumeVm = Get-VM -Name $VmName -ErrorAction Stop
+        if ($resumeVm.State -ne 'Running') { throw '虚拟机当前未运行，无法读取 Tailscale 登录状态。请先由你通过控制面板开机，再重新执行 ResumeAfterTailscale；本阶段不会替你开机。' }
+        if (-not $existingState) { throw '没有找到本次部署的私人状态，不能复用旧地址或编造交接话术。请先完成 Auto 或 Configure。' }
+    }
 
+    $resourceSettingsPath = $null
     $createResult = $null
     if ($Stage -eq 'Auto') {
         $createArguments = @{ ConfigPath = $ConfigPath; WindowsIsoPath = $WindowsIsoPath; WindowsInstallMode = $WindowsInstallMode; NoStart = [bool]$NoStart }
         $createResult = (& (Join-Path $PSScriptRoot 'scripts\Create-VM.ps1') @createArguments | ConvertFrom-Json)
         if (-not $createResult.Success) { throw 'Create-VM 未成功。' }
+        $resourceSettingsPath = Save-MuseControllerResourceSettings -RuntimePath $RuntimeDataPath
+        if (-not (Test-Path -LiteralPath $resourceSettingsPath -PathType Leaf)) { throw '本次资源配置未同步到控制面板，已停止以免下次开机使用旧参数。' }
     }
 
     $controllerResult = $null
@@ -323,8 +370,35 @@ try {
         exit 0
     }
     if ($Stage -eq 'Auto' -and $NoStart) {
-        [ordered]@{ Success = $true; Created = $createResult; Controller = $controllerResult; Status = 'CreatedNotStarted'; Message = '未启动虚拟机；后续配置等待明确开机许可。' } | ConvertTo-Json -Depth 6 -Compress
+        [ordered]@{ Success = $true; Created = $createResult; Controller = $controllerResult; ResourceSettingsPath = $resourceSettingsPath; Status = 'CreatedNotStarted'; Message = '未启动虚拟机；后续配置等待明确开机许可。' } | ConvertTo-Json -Depth 6 -Compress
         exit 0
+    }
+
+    if ($Stage -eq 'ResumeAfterTailscale') {
+        if (-not $GuestCredential) {
+            if ($null -eq $existingState.GuestPassword) { throw '私人状态中缺少 Windows 凭据，无法通过 PowerShell Direct 回读 Tailscale。请从本次部署报告恢复，不要复用其他虚拟机凭据。' }
+            $resumeSecurePassword = ConvertTo-SecureString ([string]$existingState.GuestPassword) -AsPlainText -Force
+            $GuestCredential = New-Object PSCredential($GuestUserName, $resumeSecurePassword)
+        }
+        $resumeSession = $null
+        try {
+            $resumeSession = New-PSSession -VMName $VmName -Credential $GuestCredential -ErrorAction Stop
+            $resumeTailscale = Get-MuseTailscaleState -Session $resumeSession
+        } finally {
+            if ($resumeSession) { Remove-PSSession $resumeSession -ErrorAction SilentlyContinue }
+        }
+        if (-not $resumeTailscale.ServiceInstalled) { throw '虚拟机里尚未安装 Tailscale，不能生成已连接话术。请先完成 Auto 或 Configure。' }
+        $state = @{}
+        foreach ($property in $existingState.PSObject.Properties) { $state[$property.Name] = $property.Value }
+        $state.TailscaleIPv4 = $resumeTailscale.TailscaleIPv4
+        $state.TailscaleBackendState = $resumeTailscale.BackendState
+        $state.TailscaleOnline = $resumeTailscale.Online
+        $state.TailscaleConnected = $resumeTailscale.Connected
+        $state.TailscaleServiceRunning = $resumeTailscale.ServiceRunning
+        $state.TailscaleLastReadAt = (Get-Date).ToString('s')
+        $state.UpdatedAt = (Get-Date).ToString('s')
+        $null = Save-MusePrivateState -Directory $DeploymentReportPath -State $state
+        $existingState = Get-MusePrivateState -Directory $DeploymentReportPath -VmName $VmName
     }
 
     if ($Stage -in @('Auto', 'Configure')) {
@@ -354,6 +428,8 @@ try {
                 GuestNatAddress = $networkPlan.GuestAddress
                 TailscaleIPv4 = ''
                 TailscaleBackendState = 'NotInstalled'
+                TailscaleOnline = $false
+                TailscaleConnected = $false
                 GpuDriverStatus = if (-not $gpuDetection) { 'NotRequested' } elseif ($gpuDetection.HostDriverCopySupported) { 'PendingCopy' } else { 'Blocked' }
                 GpuDriverBlockReason = if ($gpuDetection) { [string]$gpuDetection.Detection } else { '' }
                 UpdatedAt = (Get-Date).ToString('s')
@@ -366,7 +442,10 @@ try {
                 $tailscaleState = Get-MuseTailscaleState -Session $session
                 $state.TailscaleIPv4 = $tailscaleState.TailscaleIPv4
                 $state.TailscaleBackendState = $tailscaleState.BackendState
+                $state.TailscaleOnline = $tailscaleState.Online
+                $state.TailscaleConnected = $tailscaleState.Connected
                 $state.TailscaleServiceRunning = $tailscaleState.ServiceRunning
+                $state.TailscaleLastReadAt = (Get-Date).ToString('s')
                 $state.TailscalePackageSha256 = $tailscaleResult.Sha256
                 $state.TailscaleTransferVerified = $tailscaleResult.TransferVerified
                 $state.UpdatedAt = (Get-Date).ToString('s')
@@ -404,11 +483,15 @@ try {
         Success = $true
         Stage = $Stage
         VmName = $VmName
-        ControllerCompiled = [bool]$controllerResult
-        DesktopShortcutVerified = [bool]$controllerResult
+        ControllerCompiled = if ($controllerResult) { [bool]($controllerResult.Success -and (Test-Path -LiteralPath $controllerResult.Executable -PathType Leaf)) } else { $null }
+        DesktopShortcutVerified = if ($controllerResult) { [bool]($controllerResult.Shortcut -and (Test-Path -LiteralPath $controllerResult.Shortcut -PathType Leaf)) } else { $null }
+        ResourceSettingsSynchronized = [bool]$resourceSettingsPath
         NatAddress = $networkPlan.GuestAddress
         RdpTcpTest = if ($Stage -in @('Auto', 'Configure')) { Test-NetConnection -ComputerName $networkPlan.GuestAddress -Port 3389 -InformationLevel Quiet -WarningAction SilentlyContinue } else { $null }
-        TailscaleState = $finalState.TailscaleBackendState
+        TailscaleState = if ($finalState.TailscaleConnected) { 'Connected' } else { $finalState.TailscaleBackendState }
+        TailscaleConnected = [bool]$finalState.TailscaleConnected
+        TailscaleOnline = [bool]$finalState.TailscaleOnline
+        NeedsTailscaleLogin = -not [bool]$finalState.TailscaleConnected
         GpuDriverStatus = $finalState.GpuDriverStatus
         GpuDriverHealthy = $finalState.GpuDriverHealthy
         MusePromptReady = $report.Complete
