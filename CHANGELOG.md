@@ -2,6 +2,12 @@
 
 本项目按部署实测持续迭代；所有真实密码、Tailscale 地址、NAT 地址和私人报告只保存在仓库外，不写入本仓库。
 
+## 文档去品牌化 — 仓库只讲部署与连接
+
+- `README.md` 去掉具体第三方应用名称，改为统一表述“不安装任何第三方应用软件”；删除与连接无关的社交软件风控提示段。
+- 部署提示词改为“不要安装任何第三方应用软件”，连接提示词保持不变。
+- 新增“常见问题”入口，指向 `docs/故障排查.md`。
+
 ## 18b5ef9 — Tailscale 登录链接阶段
 
 - 新增 `install.ps1 -Stage TailscaleLink`：客户机 Tailscale 为 `NeedsLogin` 时触发 `tailscale login` 并返回官方 `AuthURL`，供部署 AI 原样发到聊天页面。
