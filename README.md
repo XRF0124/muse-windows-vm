@@ -14,7 +14,7 @@
 我给你分了一台本地 Windows 虚拟机，仓库是 <GitHub 仓库链接>，虚拟机 Tailscale 地址是 <100.x.x.x>，Windows 用户名是 <muse>，密码为空（登录时直接回车），你先打开仓库读 docs/muse-setup.md，按手册把远程这一套一次配好：接 Tailscale 进同一个私有网络、远程桌面连进来截图实测能看屏幕点鼠标打字、配好新消息检测和断线自动重连，只操作这台虚拟机不碰我的主桌面，涉及登录扫码验证码付款停下来叫我，配完向我汇报结果。
 ```
 
-Muse 的完整配置手册原文见 [docs/muse-setup.md](docs/muse-setup.md)。
+Muse 的完整配置手册原文见 [docs/muse-setup.md](docs/muse-setup.md)。版本迭代和已修复问题见 [CHANGELOG.md](CHANGELOG.md)。
 
 在支持的 Windows 主机上自动重建一台通用 Windows 11 Hyper-V 虚拟机，供 Muse 通过 **Tailscale + 远程桌面**使用。
 
