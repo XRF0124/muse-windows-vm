@@ -25,7 +25,6 @@ Muse 的完整配置手册原文见 [docs/muse-setup.md](docs/muse-setup.md)。
 - 不附带 Windows ISO、虚拟机硬盘、NVIDIA 驱动包或任何软件安装包。
 - 不默认安装微信、豆包、剪映或其他第三方应用软件。
 - 不包含账号、密码、真实 IP、远程连接文件、登录状态、聊天记录、截图和个人文件。
-- 不替你登录 Tailscale、GitHub 或虚拟机中的任何账号。
 
 ## 当前硬件边界
 
