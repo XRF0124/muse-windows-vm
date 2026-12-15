@@ -1,0 +1,1140 @@
+{
+  "GpuName": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+  "DriverVersion": "32.0.16.2101",
+  "HostServiceState": "Running",
+  "SourceDirectory": "C:\\WINDOWS\\system32\\DriverStore\\FileRepository\\nvtfi.inf_amd64_5dab5eeed147dd9e",
+  "FolderName": "nvtfi.inf_amd64_5dab5eeed147dd9e",
+  "DriverFileCount": 223,
+  "DriverFiles": [
+    {
+      "RelativePath": "_nvngx.dll",
+      "Length": 1438952,
+      "SHA256": "6FD6D623F07EFB670305C22F25DB5AF37F00605EC537ACC43B856A12FC9B3044"
+    },
+    {
+      "RelativePath": "amd_dpfc.sys",
+      "Length": 47848,
+      "SHA256": "0A233146DC067EF7F46990C8560B2BF98FD19E670A47F2FBEAB3313924848AE0"
+    },
+    {
+      "RelativePath": "dbInstaller.exe",
+      "Length": 835304,
+      "SHA256": "EE95F171CE78DEB4AE8ED38686291CC7B348CEADFBCA9E5183BB18E37F1644CF"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\amd_dpfc_sdk.dll",
+      "Length": 55528,
+      "SHA256": "3921FB145120E441AA3978343463AAA603E7AEA3250A375183D803FAF5BF69A2"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\arguments.txt",
+      "Length": 218,
+      "SHA256": "74D0C1D150CBD6737CDA16CA009545C4CFE2688B2EADD0B8AA2C2E962C12C296"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\dlsargs.xml",
+      "Length": 544,
+      "SHA256": "2C1475BCBD55F9257F43CA5C9857C74A775BAFD043E38AE61241A02401B1E55D"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\dlsnetparams.csv",
+      "Length": 2674392,
+      "SHA256": "8EA2AB6F124F8F8B83E116686935C835B198232367EDD20FCD10D0FEC11FA224"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\messagebus_client.conf",
+      "Length": 313,
+      "SHA256": "B0FB265FFEC9DC0FA106379444AEA2977C1974D0237C59856F6E816CEBB84B85"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\NvContainerRecovery.bat",
+      "Length": 1951,
+      "SHA256": "10102167FEFF89EB1170C6AAA6BD5871446854AEF5CBF05BF82B2FB3A4E2CA76"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\NVDisplay.Container.exe",
+      "Length": 1702632,
+      "SHA256": "DD7B7DBE9BB3607E92C464FBC5D7F4A15C9FA1BC207DA9782D8C8246F16F7BFB"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\nvgwls.exe",
+      "Length": 3727080,
+      "SHA256": "EA6BD8A97BFBF03ECE1E7D4F4F3B059A279C85090EFD22A7A5422A78356E18AB"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\NvMessageBus.dll",
+      "Length": 3543272,
+      "SHA256": "B9A33EC36DFE209B4858BB9ED73FE12C616DADF080F796D119F1CBB211D3A615"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\nvtopps.db3",
+      "Length": 139264,
+      "SHA256": "BDDEA98CEBDF27138174D5DF1B5A2BDF1EB1F6A70AB653FC5556AFD34677EBEE"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\_DisplayDriverRAS.dll",
+      "Length": 2564840,
+      "SHA256": "9EC5CAD4D0E55922CF30EF36A4E0EC3AD7F612CF0409F4445BC7233DB27758EB"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\_NvMsgBusBroadcast.dll",
+      "Length": 3529960,
+      "SHA256": "B54DC138B0A93A703E9E414BD892A89B4414C8093770748B4A5B86F97222A1BE"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\_nvtopps.dll",
+      "Length": 14412520,
+      "SHA256": "E6E8927FF3F2D0FE70658A1447EF55682A4DD8A5CF88E0D59E9B5B77CA4D6303"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\messagebus.conf",
+      "Length": 313,
+      "SHA256": "B0FB265FFEC9DC0FA106379444AEA2977C1974D0237C59856F6E816CEBB84B85"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\NvcDispCorePlugin.dll",
+      "Length": 1080552,
+      "SHA256": "3101359848D46D46593AD8BF7C1E5F40A7A094A8000BF195B7AAF24B43901097"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\NvcDispWatchdog.dll",
+      "Length": 1278184,
+      "SHA256": "8537ABE116DE773D888EB84B2DB562DBE999741756FED0BF9D55E62870D52DD0"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\NvXDCore.dll",
+      "Length": 1978600,
+      "SHA256": "A8AAFA1410C3195DE1C57A2D4CCF6517D5CE07A8409E78C9ECCD22C27B8ED51F"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\LocalSystem\\wksServicePluginZ.dll",
+      "Length": 319720,
+      "SHA256": "322E36EB72D4C22E4E41A755FCF99F4E7C0992E0ED1B44258B4B10D86BCD9244"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\Session\\_NvGSTPlugin.dll",
+      "Length": 2660072,
+      "SHA256": "DFE4591CED2771B3581D295B985C152740CEC09CD1D9C980221067AE43427534"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\Session\\nvprofileupdaterplugin.dll",
+      "Length": 2187496,
+      "SHA256": "A2ACDDB56B5BA33ADC7E710897FFE4ABED917974556FA606630DFD46E33A03B1"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\Session\\nvxdsyncplugin.dll",
+      "Length": 1850600,
+      "SHA256": "7C2093D925D2FDEE15847491716E112BC3724BFA6C4DF1B46F1074C6FD1BB65C"
+    },
+    {
+      "RelativePath": "Display.NvContainer\\plugins\\Session\\wksServicePlugin.dll",
+      "Length": 349416,
+      "SHA256": "C8144582FA471FDE9D38AD31FE74E781A8DE620BBD5FFFACAF214863482EA0E4"
+    },
+    {
+      "RelativePath": "gsp_ga10x.bin",
+      "Length": 18262168,
+      "SHA256": "6C4DE07CAA7F494A44419F3CAD67BFDA95DE4304F057985DA03CD7756A1C533D"
+    },
+    {
+      "RelativePath": "gsp_tu10x.bin",
+      "Length": 16688016,
+      "SHA256": "3D7C4A85FA98C8A1F24EE4683C3D8DC3081E65B0E209F1C29B1392C832B282B7"
+    },
+    {
+      "RelativePath": "libcuda_loader.so",
+      "Length": 188048,
+      "SHA256": "DFB5A0D9325BB0F677B23C1719EBCF667BAA70923823D02C2404EE89C5FC85D8"
+    },
+    {
+      "RelativePath": "libcuda.so.1.1",
+      "Length": 33415464,
+      "SHA256": "B363E2C0137AD8809BC22628FBBD0257DE32ABA9B3CF0CA343068E760D63AFDA"
+    },
+    {
+      "RelativePath": "libcudadebugger.so.1",
+      "Length": 13150616,
+      "SHA256": "D99F10FA72401DAF32971948326AB67BF3B5B2E9363DFFD7B5610F8075AE194A"
+    },
+    {
+      "RelativePath": "libnvcuvid.so.1",
+      "Length": 27425536,
+      "SHA256": "C4F17DE2F623961583085E324F4F5ADAD46AF2D2991FEC854FA317BA519FAD16"
+    },
+    {
+      "RelativePath": "libnvdiagclt.so.1",
+      "Length": 18600,
+      "SHA256": "671F22292F5E5983256D0DCE08FFF3C2DDEE4FB1CFAF406BCDB773E3D416CB03"
+    },
+    {
+      "RelativePath": "libnvdxdlkernels.so",
+      "Length": 154232352,
+      "SHA256": "4A490CB2D3750AE705951CE0A2067D2A46C11D5FECCE61A8509B88BAA4001C07"
+    },
+    {
+      "RelativePath": "libnvdxgdmal.so.1",
+      "Length": 67656,
+      "SHA256": "FFEB30D6B927147A92AC3C84084A0E0638D0336389902B08E44135181CC46E92"
+    },
+    {
+      "RelativePath": "libnvidia-encode.so.1",
+      "Length": 280704,
+      "SHA256": "2000F80A5F62F269FD0B2E2D34922D33320CFDE2FDE5E4058BB51CF6778948E5"
+    },
+    {
+      "RelativePath": "libnvidia-gpucomp.so",
+      "Length": 126069920,
+      "SHA256": "7FD26AAFECEBCFB134FC15D205BB3B6814118C7F07CDF8D723760DC4D8B9B8D0"
+    },
+    {
+      "RelativePath": "libnvidia-ml_loader.so",
+      "Length": 307912,
+      "SHA256": "6344A779CE567A814A7CE30A696A1F192B5339F96E30585DAD25723CE4482584"
+    },
+    {
+      "RelativePath": "libnvidia-ml.so.1",
+      "Length": 2684048,
+      "SHA256": "566FE13ED36B29C776879ADE1659B4D7C8863494A6208C4804AC4DABFA20E300"
+    },
+    {
+      "RelativePath": "libnvidia-ngx.so.1",
+      "Length": 5435576,
+      "SHA256": "DB1BD54F3104A2C567FE671BD0E8A0BF114F0A5E26B8269689A60F18515EA480"
+    },
+    {
+      "RelativePath": "libnvidia-nvvm.so.4",
+      "Length": 23201016,
+      "SHA256": "E85DA226F1F1E527C98A643AC38692E12AF5E7C793B4C7B386201016F2C9DE1D"
+    },
+    {
+      "RelativePath": "libnvidia-nvvm70.so.4",
+      "Length": 24821264,
+      "SHA256": "39115D324089ED6BA3B1C68F33953470E5E785AC103AF9B1A353D60AE59888EF"
+    },
+    {
+      "RelativePath": "libnvidia-opticalflow.so.1",
+      "Length": 67608,
+      "SHA256": "278A3E78C7FB0DD37FFC498B5F588478F145E0CC7FFF900F6039EBA5311B9530"
+    },
+    {
+      "RelativePath": "libnvidia-ptxjitcompiler.so.1",
+      "Length": 53599856,
+      "SHA256": "35B63BB11E44B1E64F0B8C3151E3BAD0A06B0FF8A5C3548E637D4E9582561EDB"
+    },
+    {
+      "RelativePath": "libnvidia-tileiras.so",
+      "Length": 107408272,
+      "SHA256": "2863649D56824D93AB3D5DBF3AA515C74C42AB10B5D17AD188CF28CB732E6124"
+    },
+    {
+      "RelativePath": "libnvoptix_loader.so.1",
+      "Length": 14224,
+      "SHA256": "27220AD592E1D4510086F0318B154117DB3419E9915D36D605F51382C7A3F559"
+    },
+    {
+      "RelativePath": "libnvvamanager.so.1",
+      "Length": 30944,
+      "SHA256": "F664B78FAB8900AB49A75CD1DBBF04F65EB4A2A34D1B11822158E683BF045432"
+    },
+    {
+      "RelativePath": "libnvwgf2umx.so",
+      "Length": 59850136,
+      "SHA256": "8C27070D8A1EEAB35287D71F921E226664A33CEFCD1BFE604F7FB4F188BC4F71"
+    },
+    {
+      "RelativePath": "license.txt",
+      "Length": 55339,
+      "SHA256": "9006E6F9AC1BE55664F872C0F80F5837C566E9BA92590139102A0D184E1041D8"
+    },
+    {
+      "RelativePath": "MCU.exe",
+      "Length": 853736,
+      "SHA256": "DCA5B706C6FD796D04D9BF347121C391790A88A93B412DA60D4E54044A87B294"
+    },
+    {
+      "RelativePath": "ngx-builtins\\nvngx_dlssd.dll",
+      "Length": 48348904,
+      "SHA256": "F5FF6C7E826C2B2FFD0F03CCF60A1E0CD5214666D06353C434404184162BDC2C"
+    },
+    {
+      "RelativePath": "NV_DISP.CAT",
+      "Length": 6140866,
+      "SHA256": "51B1CD817BE88D12F213FE7212FBC504C109FAD4915E7EE3FE8D77AE68FB2BB2"
+    },
+    {
+      "RelativePath": "nv-vk32.json",
+      "Length": 1189,
+      "SHA256": "2D370A084335695E8E85AF9E0A6E15BD833ABCFC0A76E6A08BC6D03045DFF99D"
+    },
+    {
+      "RelativePath": "nv-vk64.json",
+      "Length": 1189,
+      "SHA256": "B139CCB6739EB7A232BD4C12A2FDB2E0A5EE8A5DC431627255CA6A60B53F53E2"
+    },
+    {
+      "RelativePath": "nv-vksc64.json",
+      "Length": 1189,
+      "SHA256": "9F80C798F6A88F7045A7A649BEBC05453707E7AD21D0CB4E44D36E9340D73021"
+    },
+    {
+      "RelativePath": "nv3dappshext.dll",
+      "Length": 1006312,
+      "SHA256": "086675DFDFD0F5EE7D0538153320392ACD51929AAF71EBEADAE4F9112610796A"
+    },
+    {
+      "RelativePath": "nv3dappshextr.dll",
+      "Length": 98536,
+      "SHA256": "E05F33171D49635355CA69F168892895D90BD8E20285BDE49A4395EDB157FC78"
+    },
+    {
+      "RelativePath": "nvAIDVC.dll",
+      "Length": 3016424,
+      "SHA256": "F49CCF8383768235C736EB72C51477C0A5981F06CDD0DF6AC7B4CB716C8EB575"
+    },
+    {
+      "RelativePath": "nvAIDVCx.dll",
+      "Length": 3121896,
+      "SHA256": "B23049E787B2E33FAADAFC0CCA89F9450FE9A6702EF2F26A147BD46F67C97D8B"
+    },
+    {
+      "RelativePath": "nvAIHDR.dll",
+      "Length": 4709240,
+      "SHA256": "770D77EF4D65C2E41365E71B536D25F7C1054AF138BD948CF1E766308710A85D"
+    },
+    {
+      "RelativePath": "nvAIHDRx.dll",
+      "Length": 4844568,
+      "SHA256": "B486759F579B9A08207AFD2EF1311E381C021DF9098E84E66BE4315C1D513766"
+    },
+    {
+      "RelativePath": "nvAIVPx.dll",
+      "Length": 9329384,
+      "SHA256": "477FAB20CFCB247260458123247387DF477A139C65E9A6EA1231E39D16F012C8"
+    },
+    {
+      "RelativePath": "nvapi_impl.dll",
+      "Length": 5165808,
+      "SHA256": "2391978E9F28FC0D310AE7D23F7394145BE7B4506432A7BD0DC14DA749E05A4C"
+    },
+    {
+      "RelativePath": "nvapi.dll",
+      "Length": 429992,
+      "SHA256": "640FEF78FF44BB8C31764A425B3770BB47C91EF792689F5DB143D29C108344BA"
+    },
+    {
+      "RelativePath": "nvapi64_impl.dll",
+      "Length": 5688528,
+      "SHA256": "46586752524AF6075736EB655BB3A1DA4030DFA42E6B6872AFAB400D50F249E7"
+    },
+    {
+      "RelativePath": "nvapi64.dll",
+      "Length": 560200,
+      "SHA256": "24B2BD04AD44855A92F541B42970EEB345ECB9BB9A542C8201FAA3E165A0403A"
+    },
+    {
+      "RelativePath": "NvCamera\\d3dcompiler_47_32.dll",
+      "Length": 4156136,
+      "SHA256": "4176F3A40826BA0C644B2CB02C0A31345FD36FC4BE0C7B85CA04B2959078F3D8"
+    },
+    {
+      "RelativePath": "NvCamera\\d3dcompiler_47_64.dll",
+      "Length": 4751080,
+      "SHA256": "3FE880953CD2ECC9718CBAF693E08BE1521690F7CC8CE1CDF643A773D9EEF6F5"
+    },
+    {
+      "RelativePath": "NvCamera\\FreqTransfer32.exe",
+      "Length": 3755752,
+      "SHA256": "CDAE5BB876E4C166F93ADCE1A06E5EE2BFC576355A8E33E9BEA4A01C31BA8BBD"
+    },
+    {
+      "RelativePath": "NvCamera\\FreqTransfer64.exe",
+      "Length": 4081896,
+      "SHA256": "FDCCAD333397B2D36C74CD1B4FD9F70FE34E6CBE4EB13D85B27350BB597FB151"
+    },
+    {
+      "RelativePath": "NvCamera\\GreenScreenBG01.jpg",
+      "Length": 281528,
+      "SHA256": "675D0B84309D2463B39F26FD3AA3DCEA7F530D8C65DEC43496BECDB4B429683A"
+    },
+    {
+      "RelativePath": "NvCamera\\GreenScreenBG02.jpg",
+      "Length": 499736,
+      "SHA256": "0E115760331457DAAA473E36E3820AB3CABBFEEB917218B27CFB2141EE5FCA0C"
+    },
+    {
+      "RelativePath": "NvCamera\\HighresBlender32.exe",
+      "Length": 3837160,
+      "SHA256": "DF6048698193633EF23BC187628CCA4C1905D7FF4569A83130FAD62C8AEC1855"
+    },
+    {
+      "RelativePath": "NvCamera\\HighresBlender64.exe",
+      "Length": 4175592,
+      "SHA256": "963CEB77CCB4E420099917C62FB58FFF4F2F0DE4C70E4E18F5488E2517CEAE4A"
+    },
+    {
+      "RelativePath": "NvCamera\\NvCamera32.dll",
+      "Length": 8233704,
+      "SHA256": "2BCBA5AAB7E12A2B04A634028516EBC3DA7A7CE3B6700CE90107D66CA795CE59"
+    },
+    {
+      "RelativePath": "NvCamera\\NvCamera64.dll",
+      "Length": 8786152,
+      "SHA256": "FDD188C824A62331C4433005927F475678F412D2285F49120D373E333FBE0FBF"
+    },
+    {
+      "RelativePath": "NvCamera\\NvCameraEnable.exe",
+      "Length": 387816,
+      "SHA256": "73668F4125C75374E098ACE776468D795B5C497523F30C2E3E018BA2B99B8B49"
+    },
+    {
+      "RelativePath": "NvCamera\\NvImageConvert32.exe",
+      "Length": 3767528,
+      "SHA256": "352266C3E45718AA6C2BEB3D9B6D7E4B210D40AD84FA0CB859C44A097BF2C2FD"
+    },
+    {
+      "RelativePath": "NvCamera\\NvImageConvert64.exe",
+      "Length": 4072680,
+      "SHA256": "86AA95C5AA67E8E12AC116A12BD66F60F2DD46221E6D6B7DC1A6DC6A27B0128E"
+    },
+    {
+      "RelativePath": "NvCamera\\ReShadeFXC32.exe",
+      "Length": 874216,
+      "SHA256": "57731E140692CF6A4208F528CBBB3CFEDD13E0663C2C3E7B9CE8E7D35B5A1E59"
+    },
+    {
+      "RelativePath": "NvCamera\\ReShadeFXC64.exe",
+      "Length": 970984,
+      "SHA256": "4AF1FFE74DBC338C62F34D52593090EAD7AFDA639129397D1CCEBA223CF0C026"
+    },
+    {
+      "RelativePath": "NvCamera\\scratches.jpg",
+      "Length": 346354,
+      "SHA256": "070832FA0E0DC9588B207F2553C4222919038ECD7E148CF255F990A5862BD3BC"
+    },
+    {
+      "RelativePath": "NvCamera\\ShotWithGeforce518x32.rgba",
+      "Length": 66304,
+      "SHA256": "A5409AA5D5B6B921A290AD46F91B659A18DEFC5D6AC5F44F7CC6860377C9B19C"
+    },
+    {
+      "RelativePath": "NvCamera\\SphericalEquirect32.exe",
+      "Length": 3589352,
+      "SHA256": "40E3C9BE7ECD0A2861332C2C9E3E7A8E2C09A80AB457FE80F8AF425F25ED7BC6"
+    },
+    {
+      "RelativePath": "NvCamera\\SphericalEquirect64.exe",
+      "Length": 3842280,
+      "SHA256": "BF5E213EDCF1060F5084038DCAF2A3DB4C3BB4DFBE4898F5F8FD85E3E000A182"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker01.png",
+      "Length": 49695,
+      "SHA256": "74CB9DB8963BEC891D3C228011CB14442E5D42E6F0084F459958AA46D51A95F9"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker02.png",
+      "Length": 474002,
+      "SHA256": "BE41BD42152193F6B8A2332052E9C2F860243E33D6E1E13DC7C535CD3A582BC3"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker03.png",
+      "Length": 380006,
+      "SHA256": "55951C4CD59A4703B7E57C614562A21F7339D25F4D0C1CF214804EDC06DA27D8"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker04.png",
+      "Length": 86881,
+      "SHA256": "7DBF46DA595145CCB7727F6348E1721EABEF104092C60A5139C61212D3106C04"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker05.png",
+      "Length": 59304,
+      "SHA256": "6656658740942D1EC08A048D8FCE0BCB8F1966768F269165181FAE59CFCF54AC"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker06.png",
+      "Length": 13547,
+      "SHA256": "F098EA5C5330C05655565A556801F0CDA9C0D8EA6FD5FACB566E6A41B68ADCB1"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker07.png",
+      "Length": 6342,
+      "SHA256": "D5BBBE68E282FE395B38BC4C6CB22EB5237EE54AD4CD695715CA1A3F57FB80F5"
+    },
+    {
+      "RelativePath": "NvCamera\\Sticker08.png",
+      "Length": 96493,
+      "SHA256": "B06E97E4AF673DBB1D0B3D3A48B95F8128F2D15022A2ED5716051836B139588D"
+    },
+    {
+      "RelativePath": "NvCamera\\tools_licenses.txt",
+      "Length": 15970,
+      "SHA256": "471DAF82A66BA42DD5FCA87FF4A3850C23AFFBEA465E82CFD6B069D700AEAFBB"
+    },
+    {
+      "RelativePath": "NvCamera\\ui.tga",
+      "Length": 121321,
+      "SHA256": "07690A3AD4BEA08E772D87428E8D96D80652CA527DE3AA10CC5FA166065F80D8"
+    },
+    {
+      "RelativePath": "nvcoproc.bin",
+      "Length": 12723668,
+      "SHA256": "1C27D457DEB81060F4B7EBD223E002096B8D622A553F46D4BDA4DF36ADE76858"
+    },
+    {
+      "RelativePath": "nvcpl.dll",
+      "Length": 5930728,
+      "SHA256": "7488584B6698AA69BC9940D466E9EC15F1D603EA12AB5898534B96E79C97BB27"
+    },
+    {
+      "RelativePath": "nvcubins.bin",
+      "Length": 74028816,
+      "SHA256": "D9E3892877305D61A70540014E5C60F6FE363617C265CF3E5FC8890B4248A44A"
+    },
+    {
+      "RelativePath": "nvcuda_loader32.dll",
+      "Length": 8488168,
+      "SHA256": "C08AC2A731D7B125ACC68F8C6FD2FF471B3FF5F0495E5D1935BCBB0A681AF89B"
+    },
+    {
+      "RelativePath": "nvcuda_loader64.dll",
+      "Length": 4835048,
+      "SHA256": "E52F89D528F4CC2977C90CB6337C2BC1C2FCB31BFA93822B15E936007D7CD26D"
+    },
+    {
+      "RelativePath": "nvcuda32.dll",
+      "Length": 44057832,
+      "SHA256": "16A165DB63ADE0C44F81CCBCDCB2CDF48D3490633379E86D23922FB41A5AE156"
+    },
+    {
+      "RelativePath": "nvcuda64.dll",
+      "Length": 11346664,
+      "SHA256": "7947244512BDF7A49B99D8EE0488D24A31E6D4663DEE1161F2E1454E5E52BE22"
+    },
+    {
+      "RelativePath": "nvcudadebugger.dll",
+      "Length": 6181608,
+      "SHA256": "B62DDAA990E9BED90846FCA7055DCF14545B0D2FEA2DD1D9C3A30AB10CB74AA3"
+    },
+    {
+      "RelativePath": "nvcudaETW.xml",
+      "Length": 22129,
+      "SHA256": "1F2BE48968EFA4FB3F694FEAC9B881246C03650BEEC10E8C1835F790B314B685"
+    },
+    {
+      "RelativePath": "nvcudart_hybrid64.dll",
+      "Length": 1163496,
+      "SHA256": "FCFA5A17AF2FD6BAD13628536ADBB581EA1668508B963D8904768D8D5488496C"
+    },
+    {
+      "RelativePath": "nvcuvid32.dll",
+      "Length": 21020392,
+      "SHA256": "495B5CCDA5D7D565BD8C4335BCB855C5553CDF7C9A21942AE8490332364E4F9C"
+    },
+    {
+      "RelativePath": "nvcuvid64.dll",
+      "Length": 32265960,
+      "SHA256": "CB22A8FBB0D8BCA0A640E7AA5F27762FCDE50D2719EBDB524962A0572A7F2807"
+    },
+    {
+      "RelativePath": "nvd3d12sc.dll",
+      "Length": 26101616,
+      "SHA256": "08731F6266BE47F2F456139EC4DF6ED94B7C580B5F1DA14A621CC040C68DC2D6"
+    },
+    {
+      "RelativePath": "nvd3d12scx.dll",
+      "Length": 33707640,
+      "SHA256": "0620BD2D26A4E24502D1E0B309913F1AD90AFC703E0711320C44E0705BC9A62E"
+    },
+    {
+      "RelativePath": "nvd3dum.dll",
+      "Length": 46916616,
+      "SHA256": "99F22042E64D6D2D31CC41221488EA9F34BF77C89443EC4908C9EC59F9FFE3AB"
+    },
+    {
+      "RelativePath": "nvd3dumx.dll",
+      "Length": 44631624,
+      "SHA256": "32408FBFE297CFCB9981356981212358094FC2FB2AB93520405AF5435C9CCDD1"
+    },
+    {
+      "RelativePath": "nvdebugdump.exe",
+      "Length": 477928,
+      "SHA256": "B33121E5955735D0EC81CE3D808E66FB4FAC4A2BD2BC7587586F029411AC73E5"
+    },
+    {
+      "RelativePath": "nvDecMFTMjpeg.dll",
+      "Length": 516840,
+      "SHA256": "353C5A90EFC971D7CD82A0141B82491F3204FF484283408DB654517ABDE35E12"
+    },
+    {
+      "RelativePath": "nvDecMFTMjpegx.dll",
+      "Length": 679144,
+      "SHA256": "B0886994C140701A85EEDD28B16FA2729115262866926299E70EFE24B5B3E500"
+    },
+    {
+      "RelativePath": "nvdevtools.dll",
+      "Length": 4609768,
+      "SHA256": "E294E411536EDC4526A4B3C38AD4249AB2D282A92E8CD9A7832E07D2A4BEAAE8"
+    },
+    {
+      "RelativePath": "nvdevtoolsr.dll",
+      "Length": 245992,
+      "SHA256": "A8B6AD4A4A7386265FE9E47A82692973BEEDDCC902D2A67589604BC952192683"
+    },
+    {
+      "RelativePath": "nvdiagclt32.dll",
+      "Length": 1114856,
+      "SHA256": "3210B8BAB571C1F12356FA477C050E9EAF67748711465F68C13DFFE3F67C09D3"
+    },
+    {
+      "RelativePath": "nvdiagclt64.dll",
+      "Length": 1430248,
+      "SHA256": "5B5A6020E5902389958B2AB209E359A22E2BCFE0FA125B064A38A40F74D066C9"
+    },
+    {
+      "RelativePath": "nvdirectsr.dll",
+      "Length": 25025768,
+      "SHA256": "10DFCDB4D4FEB8C0BED02391C626B0210E4BA64E1E8204C3C5BA9A1DE14656F5"
+    },
+    {
+      "RelativePath": "nvdispco64.exe",
+      "Length": 1769704,
+      "SHA256": "F3B18B02E9515BC366AAFD51D157D5E671F362DA7EAD9DE732C2B1D277247458"
+    },
+    {
+      "RelativePath": "nvdisps.dll",
+      "Length": 11677928,
+      "SHA256": "B315652DE741C539010D217D905CDE147B37397A04F4F3A796A400B75A943EDA"
+    },
+    {
+      "RelativePath": "nvdispsr.dll",
+      "Length": 11575016,
+      "SHA256": "DCB56869D58D0D24772028B50837DA29F3CB8F4C99E387785545F3B284F56C5E"
+    },
+    {
+      "RelativePath": "nvdlist.dll",
+      "Length": 197056,
+      "SHA256": "22B4E04942A2B71C75FC1F425B652AC41C616B4CCF596A8EC5160E330A021E91"
+    },
+    {
+      "RelativePath": "nvdlistx.dll",
+      "Length": 234280,
+      "SHA256": "35AAB305CF6956EAC440FE0D53AEE6DE659E11B2DC3094E675ACDBCFF3C5A7B6"
+    },
+    {
+      "RelativePath": "nvdlppx.dll",
+      "Length": 34689992,
+      "SHA256": "4230EDCDE9F4759CA04B94845B9F5729BEF1DB66739062664260483D02B2451A"
+    },
+    {
+      "RelativePath": "nvdrsdb.bin",
+      "Length": 1510204,
+      "SHA256": "76C917F0AAA9CCE98B5AF8432743405A631094FFB9560CBCC8B01751FA454DC1"
+    },
+    {
+      "RelativePath": "nvdxdlkernels.dll",
+      "Length": 174441704,
+      "SHA256": "828286C27B4B5290568F85D74EF0754E25AFF1FD9C70159CD81F39B5B60FDC54"
+    },
+    {
+      "RelativePath": "nvdxgdmal32.dll",
+      "Length": 559336,
+      "SHA256": "7DA8504116DE8A5728A858DFEF090E03CADC3451B3FF187E0CB7F097ADB06091"
+    },
+    {
+      "RelativePath": "nvdxgdmal64.dll",
+      "Length": 716520,
+      "SHA256": "0398C34ECB4E0839CCC0BA83746471B6FCDFBCA7E35290E3A657680DE5A639CD"
+    },
+    {
+      "RelativePath": "nvdxgdmalETW.xml",
+      "Length": 15071,
+      "SHA256": "9D2D72E3B4D5E026F35FDA215EBF47F6548219949E73F6A72AA1884DAB35D963"
+    },
+    {
+      "RelativePath": "nvdxgml.dll",
+      "Length": 147747048,
+      "SHA256": "9E5F4C090A0CA25A364E1E9535CC65807043AAB7391C0B2332F2696AF7BE6C7B"
+    },
+    {
+      "RelativePath": "nvEncMFTav1.dll",
+      "Length": 881384,
+      "SHA256": "ADF3681E484CD3F1468E102AC815BD94ECF1D7F77E9C30C24B10B4157CC14AEA"
+    },
+    {
+      "RelativePath": "nvEncMFTav1x.dll",
+      "Length": 1124072,
+      "SHA256": "61CE388810D58C50CD8C95E2C851C6380DDF728103B832CF5B8C651E68EEDA59"
+    },
+    {
+      "RelativePath": "nvEncMFTH264.dll",
+      "Length": 890600,
+      "SHA256": "F8ACF24CF3C38006FF6257C9275FFF88BDBDAFEADBF04C81B850F59776EF7A42"
+    },
+    {
+      "RelativePath": "nvEncMFTH264x.dll",
+      "Length": 1134312,
+      "SHA256": "2B898AED0018A988F8808F10C497C433DA7815EE65215BBC8824C18BAC35797D"
+    },
+    {
+      "RelativePath": "nvEncMFThevc.dll",
+      "Length": 900840,
+      "SHA256": "065D8BC0FCCA12FCD94DB0319753B88D6A0945754C0741BE2082866CEFE5E9C0"
+    },
+    {
+      "RelativePath": "nvEncMFThevcx.dll",
+      "Length": 1150696,
+      "SHA256": "ADB4219762404E890ED3F9D5CD38B786CD118F0322B2899AE27FCF5A234F6B12"
+    },
+    {
+      "RelativePath": "nvEncodeAPI.dll",
+      "Length": 839912,
+      "SHA256": "CE1E04F36C4AFBB48766DAEBFA73BCA779DE994F82174207645A03722152B16F"
+    },
+    {
+      "RelativePath": "nvEncodeAPI64.dll",
+      "Length": 1088232,
+      "SHA256": "B4770DC134CFC7720084A69B514BD86598FA65C7ED9C7B94228FB16DB8C8F674"
+    },
+    {
+      "RelativePath": "NvFBC.dll",
+      "Length": 1736424,
+      "SHA256": "28BA4146A3F2F19D6B247C96FC89E6900B6FB71DBA631ADDE3978DFBAFA11EFF"
+    },
+    {
+      "RelativePath": "NvFBC64.dll",
+      "Length": 2345192,
+      "SHA256": "5CCB38F28C15607E8A5DEFFEAFE728BAD5CCFF1A31A93038155C26214B3B78CD"
+    },
+    {
+      "RelativePath": "nvgames.dll",
+      "Length": 12522216,
+      "SHA256": "6FF8C11B16A326FAA937ACDB9EBD4E75E6135D058EBCE189A6A906D92B5BBB5C"
+    },
+    {
+      "RelativePath": "nvgamesr.dll",
+      "Length": 13318888,
+      "SHA256": "ACBBD6F123296718F24EDFA0A163324BBFA66954E6A375DF3C7996D778C21C5A"
+    },
+    {
+      "RelativePath": "nvgpucomp32.dll",
+      "Length": 93330280,
+      "SHA256": "F20FAE9FCD9A14834CD0673DF0C676E31B3F3F02DC6C5E120470D1FB6FFA0EEF"
+    },
+    {
+      "RelativePath": "nvgpucomp64.dll",
+      "Length": 115830624,
+      "SHA256": "43DC504696B8A057CABB9A64DE5AEC1E81B674D40AD702CD42042F6FABDA5512"
+    },
+    {
+      "RelativePath": "nvIccAdvancedColorIdentity.icm",
+      "Length": 3288,
+      "SHA256": "D10EC3202E0A4CCD71350007C6C461B750B76F635E84E05DA27782D9B225EBA4"
+    },
+    {
+      "RelativePath": "nvidia-ngx-updater",
+      "Length": 6097024,
+      "SHA256": "DB1623B5DD751973B19A9E5A7169127F49A1E092FE04EBD92EE96F3F687BB1DE"
+    },
+    {
+      "RelativePath": "nvidia-pcc.exe",
+      "Length": 22490848,
+      "SHA256": "ADF412794F721991BB692B4DF75BDB8A7852441418D504741532D6AA370028E2"
+    },
+    {
+      "RelativePath": "nvidia-smi",
+      "Length": 934232,
+      "SHA256": "750A16F0F5371A04AABF405956EF75C781C3E1E3C2D00FF309F9701B39BE71DA"
+    },
+    {
+      "RelativePath": "nvidia-smi.exe",
+      "Length": 1711336,
+      "SHA256": "19DFD1B1CD1E0BB24C720F18252BAFF639A0F967F305DC409470218EE24D039C"
+    },
+    {
+      "RelativePath": "NvIFR.dll",
+      "Length": 1242344,
+      "SHA256": "94B57D87AB48ED2650039FBF03410D11BA7ABDE321DF44E06714A0DB8AA30500"
+    },
+    {
+      "RelativePath": "NvIFR64.dll",
+      "Length": 1597160,
+      "SHA256": "B5EB11CCE9DA16BA9F489D0060C8E7A16711FA7ACD76EE2423220BB3ECD5C61B"
+    },
+    {
+      "RelativePath": "nvinfo.pb",
+      "Length": 181309,
+      "SHA256": "25541D1E360CF4FD673DF158E3DFBFF89EE80155D502E92558208ABF23134289"
+    },
+    {
+      "RelativePath": "nvlddmkm.sys",
+      "Length": 102231272,
+      "SHA256": "3F8D33495CABEB2FA11EBDCF0B12705E9CCFB4E53005324BCD86E9DEA8BA2AB4"
+    },
+    {
+      "RelativePath": "nvldumd.dll",
+      "Length": 671216,
+      "SHA256": "3C35C8502D73E983FDAFF1191ABF0D8AB743281A750D618F100440935FCB064D"
+    },
+    {
+      "RelativePath": "nvldumdx.dll",
+      "Length": 852000,
+      "SHA256": "2F983E9D23040CF4B6762BB18E9C6F3515B8C8B6F5B330F4FEE1E006EC371EA9"
+    },
+    {
+      "RelativePath": "nvlicensings.dll",
+      "Length": 4589288,
+      "SHA256": "9636051B1F83C2CE6EC6F69583A34C2AA5C6C3D106E2A0A63B961C0C80AF9B3C"
+    },
+    {
+      "RelativePath": "nvlicensingsr.dll",
+      "Length": 363752,
+      "SHA256": "4AA7DDD0635962982A829DB83B7FE6F7472778AC3DAB88545A7D0D6B19D2556B"
+    },
+    {
+      "RelativePath": "NvMemMapStorage.dll",
+      "Length": 1114360,
+      "SHA256": "E6E780EB2609D9899A1B8C3D0452E2380CB0A00567B769387DB5C6AF0A2D872B"
+    },
+    {
+      "RelativePath": "NvMemMapStorageax.dll",
+      "Length": 1538384,
+      "SHA256": "CEB3F9CAB27653420C90A30BF3780C4DA4512386DE6A9670B84F709CD6D3FA3D"
+    },
+    {
+      "RelativePath": "NvMemMapStorageaxec.dll",
+      "Length": 2268248,
+      "SHA256": "6CF434FEC994C82E2019FA24675452C53263CE347020A500D0F4EDB71F64EB8F"
+    },
+    {
+      "RelativePath": "NvMemMapStoragex.dll",
+      "Length": 1416472,
+      "SHA256": "36D6558FFD877F4C9260620B0049FF4702A475A292937408ED63067947100E4E"
+    },
+    {
+      "RelativePath": "nvml_loader.dll",
+      "Length": 1555688,
+      "SHA256": "0B8A01F48E22D0BAFD285EF9191389491B9039DB4B6163CF245CEE82A1942B9C"
+    },
+    {
+      "RelativePath": "nvml.dll",
+      "Length": 4092648,
+      "SHA256": "352DFFCFCC76292F5BB64C953E16103B09CFD9868F7E9FFB3DF8D046D0CC0FBB"
+    },
+    {
+      "RelativePath": "nvngx_dlssg.dll",
+      "Length": 9299632,
+      "SHA256": "9F9C97BC358754AA267605299F140BD1CEEAD5DDAAFCF9670456DAD8A53D406A"
+    },
+    {
+      "RelativePath": "nvngx_update.exe",
+      "Length": 1046248,
+      "SHA256": "A89D3C82A4EE477CF1B1FC1F3AE5F8A970B0B68A553D3AD3CB8150D184C180D7"
+    },
+    {
+      "RelativePath": "nvngx.dll",
+      "Length": 488816,
+      "SHA256": "D06A2D0739E3546BDAEBBADC731CC308DA2752313992D084335E34CE60AB5F4B"
+    },
+    {
+      "RelativePath": "nvobjectloader64.dll",
+      "Length": 15949032,
+      "SHA256": "795CEF62D571729B4B85D4FE8A53B0FACF17F88D4651FBAB7100D23BC2536E2B"
+    },
+    {
+      "RelativePath": "nvofapi.dll",
+      "Length": 513768,
+      "SHA256": "AB62D610998933F6CE0528BD07CB35EDB862364FE0B64B6138A6D57A08B1BBFC"
+    },
+    {
+      "RelativePath": "nvofapi64.dll",
+      "Length": 685288,
+      "SHA256": "DCF5868DF99C849501923DF80B032C8C5248DF7A2348C097EF13AC9EDF05B1F4"
+    },
+    {
+      "RelativePath": "nvoglv32.dll",
+      "Length": 26622696,
+      "SHA256": "E89BD9C08627D36AF43F67C8DFD2918C40BFF707979B7C862F2330A9B7F2D14B"
+    },
+    {
+      "RelativePath": "nvoglv64.dll",
+      "Length": 42509032,
+      "SHA256": "B57E4C1E92950FBBA9BDFC9267E0951B633A16A9B2F4700A7B1194B2D3365642"
+    },
+    {
+      "RelativePath": "nvopencl32.dll",
+      "Length": 41008872,
+      "SHA256": "F92B8BD96C9A5F2BFEFBFB518BE3FFDB43BC5EEFBBA4C23169CE4835137418BD"
+    },
+    {
+      "RelativePath": "nvopencl64.dll",
+      "Length": 12271848,
+      "SHA256": "03DB3AB9929D81D1593EF26303AD936A45A219A57222640D73F9314A06B338FC"
+    },
+    {
+      "RelativePath": "nvoptix.bin",
+      "Length": 66076228,
+      "SHA256": "FE7293E08EE56888203012C0A632AD348D9948622524DD6EE137AD2D846C53B8"
+    },
+    {
+      "RelativePath": "nvoptix.dll",
+      "Length": 80458472,
+      "SHA256": "D11F4C66927AB1F00688A39509E01E37159673F6AE2DC243DA77F6CB83A0E3A5"
+    },
+    {
+      "RelativePath": "NvOSC.exe",
+      "Length": 3166440,
+      "SHA256": "CE3D6AA38D7E6E52EA0956E76F291D8ED1FF05C26A7F8E684441C791ABE3EB5C"
+    },
+    {
+      "RelativePath": "nvppe.dll",
+      "Length": 1336976,
+      "SHA256": "042E6DD14849B4CC318E7EB985A179AF86D6ACC8EBB06910FD46EFBFD62DB850"
+    },
+    {
+      "RelativePath": "nvppex.dll",
+      "Length": 7564000,
+      "SHA256": "645C258EFEC142125D355D02A8ACC845483A450719BF485FCEDBA84F3C29F16E"
+    },
+    {
+      "RelativePath": "NvPresent64.dll",
+      "Length": 7963368,
+      "SHA256": "F23546294C601CD5C2274ED855E76C1E63C8F77236B0F494429E99A6A7163EA6"
+    },
+    {
+      "RelativePath": "nvptxJitCompiler32.dll",
+      "Length": 27595496,
+      "SHA256": "2F78E6E5458B9A2D99EB2D3012751755AC476301FA993F63A78A12317EBBBC02"
+    },
+    {
+      "RelativePath": "nvptxJitCompiler64.dll",
+      "Length": 31793384,
+      "SHA256": "41781922A33F8EEDF316BD0CF7B255F6FDB298697289EC99A73F065B997A1775"
+    },
+    {
+      "RelativePath": "nvrtum64.dll",
+      "Length": 46591208,
+      "SHA256": "F900464E5B057E4432A270F6CE26FEE902FCCD3964CF7B5F5F90ED10199A8549"
+    },
+    {
+      "RelativePath": "nvshext.dll",
+      "Length": 134376,
+      "SHA256": "010C83F1CAF159E95554257F8222A76D0F1EC66D4EEA463F465892D161B4CF1F"
+    },
+    {
+      "RelativePath": "nvsmartmax.dll",
+      "Length": 200936,
+      "SHA256": "8060AB3C66173ADE8E394699AA296D45FE2611D7E083D9883AD2AAF27E4E3643"
+    },
+    {
+      "RelativePath": "nvsmartmax64.dll",
+      "Length": 237800,
+      "SHA256": "B278DFB1AB624262379187C523D7604F14B24413F7D5A8B8B393634DDF9F8543"
+    },
+    {
+      "RelativePath": "nvsmartmaxapp.exe",
+      "Length": 274664,
+      "SHA256": "0B7125057AEF0458DC50CA17BA1924905500668F4F028F7707A2C59602312A54"
+    },
+    {
+      "RelativePath": "nvsmartmaxapp64.exe",
+      "Length": 285416,
+      "SHA256": "272E4B6018CD1C29C0E1BC71025167C69B18593EA51555D059F99E44EA5BDC5D"
+    },
+    {
+      "RelativePath": "nvsvc64.dll",
+      "Length": 2683624,
+      "SHA256": "78E17C68B56D28F7308858662A91979EDB5DAEC0115F6D8C640485BDE7EB02BB"
+    },
+    {
+      "RelativePath": "nvsvcr.dll",
+      "Length": 1801960,
+      "SHA256": "24ED176BA07D6E7602749A9382FA1DD7D1E02DE2AAA30FC8879A09E0CFE01FE1"
+    },
+    {
+      "RelativePath": "nvsvs.dll",
+      "Length": 5118696,
+      "SHA256": "D8E2060646363E41DC4C9D9F9F98258E33C05BED0DD55459B82961D242DBA367"
+    },
+    {
+      "RelativePath": "nvsvsr.dll",
+      "Length": 2012392,
+      "SHA256": "639628500D99D93B65AF447BECDECD541C9DDC006746E9C398C2C4D02C99B13F"
+    },
+    {
+      "RelativePath": "NvTelemetry64.dll",
+      "Length": 7970024,
+      "SHA256": "C97AB05AD00AB940ADEAE99A56E0CABF4116FF7884E0A5816C7A4135635C7EBD"
+    },
+    {
+      "RelativePath": "nvtfi.inf",
+      "Length": 3304645,
+      "SHA256": "8BE473F0DE39030E1EB502BEF8A91BC12F64A10D46B3FC3CEDBA23000D49999C"
+    },
+    {
+      "RelativePath": "nvtfi.PNF",
+      "Length": 5113020,
+      "SHA256": "E31EB2F32BF216EC6334AA1D2E3A5A7DC7AF4ED549A06EE3195BCFF0BC39764E"
+    },
+    {
+      "RelativePath": "nvtileiras32.dll",
+      "Length": 66530536,
+      "SHA256": "E8889206917799EED97827F295753925557FB861953BBB4051A334DBB07A986D"
+    },
+    {
+      "RelativePath": "nvtileiras64.dll",
+      "Length": 85315304,
+      "SHA256": "B546A675A8413E08FD94A53735FBB9F84132494F26388A79A0E779A1215BE9F6"
+    },
+    {
+      "RelativePath": "nvui.dll",
+      "Length": 6677224,
+      "SHA256": "777363BAFEE3CA2C309BA46DD3FBD49D20ADFF9CA7B37BE6160D1C5BE88F7E72"
+    },
+    {
+      "RelativePath": "nvuir.dll",
+      "Length": 2650344,
+      "SHA256": "5A40B640DC5D3A28E70023AA2961AA916DDC0F5E27E0D071D875FF7A7701D03B"
+    },
+    {
+      "RelativePath": "nvvamanager64.dll",
+      "Length": 623336,
+      "SHA256": "BE8D642447C59FA1E9E8A9F65A00AC644F5741560DB377CD7B32A988E5F716B1"
+    },
+    {
+      "RelativePath": "nvvitvs.dll",
+      "Length": 7481064,
+      "SHA256": "B805295530749F9CD63575E26B05E15D6521273CEF6D551775E4F7A276B70583"
+    },
+    {
+      "RelativePath": "nvvitvsr.dll",
+      "Length": 4264168,
+      "SHA256": "98AF47C3B5692FED9324C11E9B69D95516ECC4C3783700F7A700128E18DE8BCC"
+    },
+    {
+      "RelativePath": "nvvkscv64.dll",
+      "Length": 11606760,
+      "SHA256": "63AD30195218BDE2EF4E54E49B7F045E455599BD395278BA101CD92C0F487615"
+    },
+    {
+      "RelativePath": "nvvm32.dll",
+      "Length": 61005544,
+      "SHA256": "AB6756ADCE49CECC9385581B963DDF44291FEB7AA1831F4013E71342BC7FC684"
+    },
+    {
+      "RelativePath": "nvvm64.dll",
+      "Length": 68297960,
+      "SHA256": "C3129F56E032A1735A58C542E14CFA106DB4A44C3EB0A86672CCD213EC95AB2A"
+    },
+    {
+      "RelativePath": "nvvm70.dll",
+      "Length": 18980072,
+      "SHA256": "6297EA5A934C02BF9C55C308446BFF8F5EE92BD04B6B04FC7F1BC4028F38EF51"
+    },
+    {
+      "RelativePath": "nvwgf2um.dll",
+      "Length": 63452880,
+      "SHA256": "694F023F2130FE88294CC718B4598D4AA228C86ACC7D70761DF8A85418A7164D"
+    },
+    {
+      "RelativePath": "nvwgf2umx.dll",
+      "Length": 92775200,
+      "SHA256": "BB6C170021DE9A722EB16C6368FAAFDA0266831D6BA9E8E343BCE131F35949DC"
+    },
+    {
+      "RelativePath": "NVWMI\\nvPerfProvider.man",
+      "Length": 29090,
+      "SHA256": "5889E084F2530A42E600D013ADA05A1A336532A71AE45D2FC78E285458A67F3C"
+    },
+    {
+      "RelativePath": "NVWMI\\nvWmi.mof",
+      "Length": 157351,
+      "SHA256": "D7F7A408C69961155F1C8379612C8832F775C684A7C8E018DF5F549DD7D470BC"
+    },
+    {
+      "RelativePath": "NVWMI\\nvWmi64.exe",
+      "Length": 4669672,
+      "SHA256": "BE35824DCE1439348AD8FEAD4291DC451080674EFA15D3BA9B27F89141C1BCC6"
+    },
+    {
+      "RelativePath": "nvwss.dll",
+      "Length": 12288744,
+      "SHA256": "3481661C9D721EA1B21CD79A66EB26CE0D17B2722E62E415BECE50E3C1F97B30"
+    },
+    {
+      "RelativePath": "nvwssr.dll",
+      "Length": 9530088,
+      "SHA256": "E1175CE575F2F2D8B7896B85CF1BE914C07261898EA66C657919AD77DC8B70ED"
+    },
+    {
+      "RelativePath": "nvxdapix.dll",
+      "Length": 9694952,
+      "SHA256": "4B8B6063DB3AB53A37FF6257570CA4354776F92037987BDD755E5256E9024E8C"
+    },
+    {
+      "RelativePath": "nvxdbat.dll",
+      "Length": 1661160,
+      "SHA256": "E3AE36EB55FE96031B2FC129D5C025017AB2F85114ABD13AE0E4A9DEF9233324"
+    },
+    {
+      "RelativePath": "nvxdplcy.dll",
+      "Length": 1902312,
+      "SHA256": "FF1DAD8CD1155E78B1DFC068B1BF7A4C477148935AED326C6EE8B6AC54A7095D"
+    },
+    {
+      "RelativePath": "OpenCL32.dll",
+      "Length": 418024,
+      "SHA256": "2CCEFF61330C00C576EE4282E2143B80CE784D509E7688266211B3F0159A98FD"
+    },
+    {
+      "RelativePath": "OpenCL64.dll",
+      "Length": 540904,
+      "SHA256": "5CA80C59B12853AE826854940FC223875CBC701727DA668653A8AE9FB106E4D1"
+    },
+    {
+      "RelativePath": "ucodes_ga10x.bin",
+      "Length": 56128512,
+      "SHA256": "0622D13A9F18D7D1D6C232736A06239EF367474EE447BBF29758FB8091C36DF4"
+    },
+    {
+      "RelativePath": "ucodes_tu10x.bin",
+      "Length": 12532480,
+      "SHA256": "667B7D26698991A759AC5BFBED09378780B3C0A6C537E5FE618BFB73C2DB636E"
+    },
+    {
+      "RelativePath": "vulkan-1-x64.dll",
+      "Length": 1695280,
+      "SHA256": "542D7CB47F63C915B318FBCC3BE0B2CC4B521A95D59E7AF66BBE3C7DF701985F"
+    },
+    {
+      "RelativePath": "vulkan-1-x86.dll",
+      "Length": 1510448,
+      "SHA256": "3EBC696F454041BBE668AFFC6AAAF8317318BF3E01E27AC4AAE13A544D03E1A6"
+    },
+    {
+      "RelativePath": "vulkaninfo-x64.exe",
+      "Length": 2803248,
+      "SHA256": "B8F4D9624B73E1D21371B0019A8F2BCF2CB4EAD25D2E19641F566B1C1C97B9D2"
+    },
+    {
+      "RelativePath": "vulkaninfo-x86.exe",
+      "Length": 2403888,
+      "SHA256": "9040AAA9E3B4E7B625FC21D6B6A2E0140A2683A90B33BF8B397E937010C82C24"
+    }
+  ],
+  "RuntimeFileCount": 2,
+  "RuntimeFiles": [
+    {
+      "FullPath": "C:\\WINDOWS\\System32\\nvidia-smi.exe",
+      "RelativeToWindows": "System32\\nvidia-smi.exe",
+      "Length": 1711336,
+      "SHA256": "19DFD1B1CD1E0BB24C720F18252BAFF639A0F967F305DC409470218EE24D039C"
+    },
+    {
+      "FullPath": "C:\\WINDOWS\\System32\\nvml.dll",
+      "RelativeToWindows": "System32\\nvml.dll",
+      "Length": 1555688,
+      "SHA256": "0B8A01F48E22D0BAFD285EF9191389491B9039DB4B6163CF245CEE82A1942B9C"
+    }
+  ]
+}

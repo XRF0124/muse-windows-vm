@@ -1,0 +1,323 @@
+{
+  "RuntimeFileCount": 53,
+  "RuntimeFiles": [
+    {
+      "FullPath": "C:\\windows\\system32\\drivers\\nvidia corporation\\drs\\dbinstaller.exe",
+      "RelativeToWindows": "system32\\drivers\\nvidia corporation\\drs\\dbinstaller.exe",
+      "Length": 835304,
+      "SHA256": "EE95F171CE78DEB4AE8ED38686291CC7B348CEADFBCA9E5183BB18E37F1644CF"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\drivers\\nvidia corporation\\drs\\nvdrsdb.bin",
+      "RelativeToWindows": "system32\\drivers\\nvidia corporation\\drs\\nvdrsdb.bin",
+      "Length": 1510204,
+      "SHA256": "76C917F0AAA9CCE98B5AF8432743405A631094FFB9560CBCC8B01751FA454DC1"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\drivers\\nvidia corporation\\license.txt",
+      "RelativeToWindows": "system32\\drivers\\nvidia corporation\\license.txt",
+      "Length": 55339,
+      "SHA256": "9006E6F9AC1BE55664F872C0F80F5837C566E9BA92590139102A0D184E1041D8"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libcuda.so",
+      "RelativeToWindows": "system32\\lxss\\lib\\libcuda.so",
+      "Length": 188048,
+      "SHA256": "DFB5A0D9325BB0F677B23C1719EBCF667BAA70923823D02C2404EE89C5FC85D8"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libcuda.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libcuda.so.1",
+      "Length": 188048,
+      "SHA256": "DFB5A0D9325BB0F677B23C1719EBCF667BAA70923823D02C2404EE89C5FC85D8"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libcuda.so.1.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libcuda.so.1.1",
+      "Length": 188048,
+      "SHA256": "DFB5A0D9325BB0F677B23C1719EBCF667BAA70923823D02C2404EE89C5FC85D8"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libcudadebugger.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libcudadebugger.so.1",
+      "Length": 13150616,
+      "SHA256": "D99F10FA72401DAF32971948326AB67BF3B5B2E9363DFFD7B5610F8075AE194A"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvcuvid.so",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvcuvid.so",
+      "Length": 27425536,
+      "SHA256": "C4F17DE2F623961583085E324F4F5ADAD46AF2D2991FEC854FA317BA519FAD16"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvcuvid.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvcuvid.so.1",
+      "Length": 27425536,
+      "SHA256": "C4F17DE2F623961583085E324F4F5ADAD46AF2D2991FEC854FA317BA519FAD16"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvdxdlkernels.so",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvdxdlkernels.so",
+      "Length": 154232352,
+      "SHA256": "4A490CB2D3750AE705951CE0A2067D2A46C11D5FECCE61A8509B88BAA4001C07"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvidia-encode.so",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvidia-encode.so",
+      "Length": 280704,
+      "SHA256": "2000F80A5F62F269FD0B2E2D34922D33320CFDE2FDE5E4058BB51CF6778948E5"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvidia-encode.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvidia-encode.so.1",
+      "Length": 280704,
+      "SHA256": "2000F80A5F62F269FD0B2E2D34922D33320CFDE2FDE5E4058BB51CF6778948E5"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvidia-gpucomp.so",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvidia-gpucomp.so",
+      "Length": 126069920,
+      "SHA256": "7FD26AAFECEBCFB134FC15D205BB3B6814118C7F07CDF8D723760DC4D8B9B8D0"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvidia-ml.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvidia-ml.so.1",
+      "Length": 307912,
+      "SHA256": "6344A779CE567A814A7CE30A696A1F192B5339F96E30585DAD25723CE4482584"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvidia-ngx.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvidia-ngx.so.1",
+      "Length": 5435576,
+      "SHA256": "DB1BD54F3104A2C567FE671BD0E8A0BF114F0A5E26B8269689A60F18515EA480"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvidia-opticalflow.so",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvidia-opticalflow.so",
+      "Length": 67608,
+      "SHA256": "278A3E78C7FB0DD37FFC498B5F588478F145E0CC7FFF900F6039EBA5311B9530"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvidia-opticalflow.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvidia-opticalflow.so.1",
+      "Length": 67608,
+      "SHA256": "278A3E78C7FB0DD37FFC498B5F588478F145E0CC7FFF900F6039EBA5311B9530"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvoptix.so.1",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvoptix.so.1",
+      "Length": 14224,
+      "SHA256": "27220AD592E1D4510086F0318B154117DB3419E9915D36D605F51382C7A3F559"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\libnvwgf2umx.so",
+      "RelativeToWindows": "system32\\lxss\\lib\\libnvwgf2umx.so",
+      "Length": 59850136,
+      "SHA256": "8C27070D8A1EEAB35287D71F921E226664A33CEFCD1BFE604F7FB4F188BC4F71"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\nvidia-ngx-updater",
+      "RelativeToWindows": "system32\\lxss\\lib\\nvidia-ngx-updater",
+      "Length": 6097024,
+      "SHA256": "DB1623B5DD751973B19A9E5A7169127F49A1E092FE04EBD92EE96F3F687BB1DE"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\lxss\\lib\\nvidia-smi",
+      "RelativeToWindows": "system32\\lxss\\lib\\nvidia-smi",
+      "Length": 934232,
+      "SHA256": "750A16F0F5371A04AABF405956EF75C781C3E1E3C2D00FF309F9701B39BE71DA"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\mcu.exe",
+      "RelativeToWindows": "system32\\mcu.exe",
+      "Length": 853736,
+      "SHA256": "DCA5B706C6FD796D04D9BF347121C391790A88A93B412DA60D4E54044A87B294"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvapi64.dll",
+      "RelativeToWindows": "system32\\nvapi64.dll",
+      "Length": 560200,
+      "SHA256": "24B2BD04AD44855A92F541B42970EEB345ECB9BB9A542C8201FAA3E165A0403A"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvcpl.dll",
+      "RelativeToWindows": "system32\\nvcpl.dll",
+      "Length": 5930728,
+      "SHA256": "7488584B6698AA69BC9940D466E9EC15F1D603EA12AB5898534B96E79C97BB27"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvcuda.dll",
+      "RelativeToWindows": "system32\\nvcuda.dll",
+      "Length": 4835048,
+      "SHA256": "E52F89D528F4CC2977C90CB6337C2BC1C2FCB31BFA93822B15E936007D7CD26D"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvcudadebugger.dll",
+      "RelativeToWindows": "system32\\nvcudadebugger.dll",
+      "Length": 6181608,
+      "SHA256": "B62DDAA990E9BED90846FCA7055DCF14545B0D2FEA2DD1D9C3A30AB10CB74AA3"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvcuvid.dll",
+      "RelativeToWindows": "system32\\nvcuvid.dll",
+      "Length": 32265960,
+      "SHA256": "CB22A8FBB0D8BCA0A640E7AA5F27762FCDE50D2719EBDB524962A0572A7F2807"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvdebugdump.exe",
+      "RelativeToWindows": "system32\\nvdebugdump.exe",
+      "Length": 477928,
+      "SHA256": "B33121E5955735D0EC81CE3D808E66FB4FAC4A2BD2BC7587586F029411AC73E5"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvencodeapi64.dll",
+      "RelativeToWindows": "system32\\nvencodeapi64.dll",
+      "Length": 1088232,
+      "SHA256": "B4770DC134CFC7720084A69B514BD86598FA65C7ED9C7B94228FB16DB8C8F674"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvfbc64.dll",
+      "RelativeToWindows": "system32\\nvfbc64.dll",
+      "Length": 2345192,
+      "SHA256": "5CCB38F28C15607E8A5DEFFEAFE728BAD5CCFF1A31A93038155C26214B3B78CD"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvidia-pcc.exe",
+      "RelativeToWindows": "system32\\nvidia-pcc.exe",
+      "Length": 22490848,
+      "SHA256": "ADF412794F721991BB692B4DF75BDB8A7852441418D504741532D6AA370028E2"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvidia-smi.exe",
+      "RelativeToWindows": "system32\\nvidia-smi.exe",
+      "Length": 1711336,
+      "SHA256": "19DFD1B1CD1E0BB24C720F18252BAFF639A0F967F305DC409470218EE24D039C"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvifr64.dll",
+      "RelativeToWindows": "system32\\nvifr64.dll",
+      "Length": 1597160,
+      "SHA256": "B5EB11CCE9DA16BA9F489D0060C8E7A16711FA7ACD76EE2423220BB3ECD5C61B"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvinfo.pb",
+      "RelativeToWindows": "system32\\nvinfo.pb",
+      "Length": 181309,
+      "SHA256": "25541D1E360CF4FD673DF158E3DFBFF89EE80155D502E92558208ABF23134289"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvml.dll",
+      "RelativeToWindows": "system32\\nvml.dll",
+      "Length": 1555688,
+      "SHA256": "0B8A01F48E22D0BAFD285EF9191389491B9039DB4B6163CF245CEE82A1942B9C"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\nvofapi64.dll",
+      "RelativeToWindows": "system32\\nvofapi64.dll",
+      "Length": 685288,
+      "SHA256": "DCF5868DF99C849501923DF80B032C8C5248DF7A2348C097EF13AC9EDF05B1F4"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\opencl.dll",
+      "RelativeToWindows": "system32\\opencl.dll",
+      "Length": 540904,
+      "SHA256": "5CA80C59B12853AE826854940FC223875CBC701727DA668653A8AE9FB106E4D1"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\vulkan-1-999-0-0-0.dll",
+      "RelativeToWindows": "system32\\vulkan-1-999-0-0-0.dll",
+      "Length": 1695280,
+      "SHA256": "542D7CB47F63C915B318FBCC3BE0B2CC4B521A95D59E7AF66BBE3C7DF701985F"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\vulkan-1.dll",
+      "RelativeToWindows": "system32\\vulkan-1.dll",
+      "Length": 1695280,
+      "SHA256": "542D7CB47F63C915B318FBCC3BE0B2CC4B521A95D59E7AF66BBE3C7DF701985F"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\vulkaninfo-1-999-0-0-0.exe",
+      "RelativeToWindows": "system32\\vulkaninfo-1-999-0-0-0.exe",
+      "Length": 2803248,
+      "SHA256": "B8F4D9624B73E1D21371B0019A8F2BCF2CB4EAD25D2E19641F566B1C1C97B9D2"
+    },
+    {
+      "FullPath": "C:\\windows\\system32\\vulkaninfo.exe",
+      "RelativeToWindows": "system32\\vulkaninfo.exe",
+      "Length": 2803248,
+      "SHA256": "B8F4D9624B73E1D21371B0019A8F2BCF2CB4EAD25D2E19641F566B1C1C97B9D2"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\nvapi.dll",
+      "RelativeToWindows": "syswow64\\nvapi.dll",
+      "Length": 429992,
+      "SHA256": "640FEF78FF44BB8C31764A425B3770BB47C91EF792689F5DB143D29C108344BA"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\nvcuda.dll",
+      "RelativeToWindows": "syswow64\\nvcuda.dll",
+      "Length": 8488168,
+      "SHA256": "C08AC2A731D7B125ACC68F8C6FD2FF471B3FF5F0495E5D1935BCBB0A681AF89B"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\nvcuvid.dll",
+      "RelativeToWindows": "syswow64\\nvcuvid.dll",
+      "Length": 21020392,
+      "SHA256": "495B5CCDA5D7D565BD8C4335BCB855C5553CDF7C9A21942AE8490332364E4F9C"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\nvencodeapi.dll",
+      "RelativeToWindows": "syswow64\\nvencodeapi.dll",
+      "Length": 839912,
+      "SHA256": "CE1E04F36C4AFBB48766DAEBFA73BCA779DE994F82174207645A03722152B16F"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\nvfbc.dll",
+      "RelativeToWindows": "syswow64\\nvfbc.dll",
+      "Length": 1736424,
+      "SHA256": "28BA4146A3F2F19D6B247C96FC89E6900B6FB71DBA631ADDE3978DFBAFA11EFF"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\nvifr.dll",
+      "RelativeToWindows": "syswow64\\nvifr.dll",
+      "Length": 1242344,
+      "SHA256": "94B57D87AB48ED2650039FBF03410D11BA7ABDE321DF44E06714A0DB8AA30500"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\nvofapi.dll",
+      "RelativeToWindows": "syswow64\\nvofapi.dll",
+      "Length": 513768,
+      "SHA256": "AB62D610998933F6CE0528BD07CB35EDB862364FE0B64B6138A6D57A08B1BBFC"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\opencl.dll",
+      "RelativeToWindows": "syswow64\\opencl.dll",
+      "Length": 418024,
+      "SHA256": "2CCEFF61330C00C576EE4282E2143B80CE784D509E7688266211B3F0159A98FD"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\vulkan-1-999-0-0-0.dll",
+      "RelativeToWindows": "syswow64\\vulkan-1-999-0-0-0.dll",
+      "Length": 1510448,
+      "SHA256": "3EBC696F454041BBE668AFFC6AAAF8317318BF3E01E27AC4AAE13A544D03E1A6"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\vulkan-1.dll",
+      "RelativeToWindows": "syswow64\\vulkan-1.dll",
+      "Length": 1510448,
+      "SHA256": "3EBC696F454041BBE668AFFC6AAAF8317318BF3E01E27AC4AAE13A544D03E1A6"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\vulkaninfo-1-999-0-0-0.exe",
+      "RelativeToWindows": "syswow64\\vulkaninfo-1-999-0-0-0.exe",
+      "Length": 2403888,
+      "SHA256": "9040AAA9E3B4E7B625FC21D6B6A2E0140A2683A90B33BF8B397E937010C82C24"
+    },
+    {
+      "FullPath": "C:\\windows\\syswow64\\vulkaninfo.exe",
+      "RelativeToWindows": "syswow64\\vulkaninfo.exe",
+      "Length": 2403888,
+      "SHA256": "9040AAA9E3B4E7B625FC21D6B6A2E0140A2683A90B33BF8B397E937010C82C24"
+    }
+  ]
+}

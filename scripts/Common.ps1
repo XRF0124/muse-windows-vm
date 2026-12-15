@@ -82,6 +82,9 @@ function Set-MuseGpuPartition {
         return [pscustomobject]@{ GpuPercent = 0; VramBytes = 0; ResourceQuota = 0 }
     }
     if (-not $existing) { Add-VMGpuPartitionAdapter -VMName $VmName -ErrorAction Stop }
+    # GPU-PV 实测必须预留足够 MMIO；默认 128MiB/512MiB 会使 VirtualRender 以 Code 43 启动失败。
+    # 此函数只由创建流程或已确认关机后的资源配置流程调用，不在虚拟机运行中修改这些属性。
+    Set-VM -Name $VmName -GuestControlledCacheTypes $true -LowMemoryMappedIoSpace 3GB -HighMemoryMappedIoSpace 33280MB -ErrorAction Stop
     $quota = Get-MuseGpuQuota -PartitionableGpu $PartitionableGpu -GpuPercent $GpuPercent
     Set-VMGpuPartitionAdapter -VMName $VmName `
         -MinPartitionVRAM 0 -MaxPartitionVRAM $quota.VramBytes -OptimalPartitionVRAM $quota.VramBytes `

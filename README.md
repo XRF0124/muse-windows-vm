@@ -124,9 +124,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 ## GPU 驱动状态边界
 
-VRAM 配额计算和回读校验已修复，但这**不等于 Code 43 已解决**。`Install-GpuDriver.ps1` 会先检查主机驱动目录中的 `nvhvv.inf` 是否声明 Hyper-V 虚拟 GPU 硬件 ID `VEN_1414&DEV_008E`；缺失或不匹配时返回 **Blocked** 并停止 HostDriverStore 复制路线。
+已在 RTX 5070 Ti Laptop + NVIDIA 621.01 环境实测通过“完整驱动目录 + DriverStore 外关联运行库 + PnPUtil + `nvlddmkm` 服务 + MMIO”路线。决定性修复是把过低的 128 MiB / 512 MiB MMIO 调整为 3 GiB / 33280 MiB，并启用 `GuestControlledCacheTypes`；干净重启后设备 ProblemCode 0、`nvlddmkm=Running`、`nvidia-smi` 正常输出。`nvhvv.inf` 只作记录，不再作为阻断条件。
 
-在虚拟机内运行 NVIDIA 官方完整安装包的路线尚未在本项目实测成功，当前仍标记 **Blocked**，不得写成“已解决”。详见 [GPU-PV 说明](docs/GPU-PV说明.md)。
+`Install-GpuDriver.ps1` 会生成当前主机的逐文件 SHA256 清单并执行复制、注册和验收；本次 223 个驱动文件与 53 个运行库的参考清单位于 `docs/manifests/`。官方完整安装包路线尚未独立实测成功，仍标记 **Blocked**。详见 [GPU-PV 说明](docs/GPU-PV说明.md)。
 
 ## GitHub 网络备选
 
@@ -178,7 +178,10 @@ MuseWindowsVM/
    ├─ muse-setup.md
    ├─ 硬件要求.md
    ├─ GPU-PV说明.md
-   └─ 故障排查.md
+   ├─ 故障排查.md
+   └─ manifests/
+      ├─ nvidia-621.01-driver-manifest.json
+      └─ nvidia-621.01-runtime-manifest.json
 ```
 
 ## 许可证与第三方组件
