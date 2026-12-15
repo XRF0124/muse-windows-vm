@@ -66,7 +66,7 @@ namespace MuseWindowsVM
             configPath = GetString(controller, "ConfigPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MuseWindowsVM", "config.local.ps1"));
             resourceScriptPath = GetString(controller, "ResourceScriptPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MuseWindowsVM", "scripts", "Configure-Resources.ps1"));
 
-            Text = "虚拟机";
+            Text = vmName + " 控制面板";
             Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Regular, GraphicsUnit.Point);
             BackColor = Color.White;
             ClientSize = new Size(450, 650);
@@ -76,7 +76,7 @@ namespace MuseWindowsVM
             StartPosition = FormStartPosition.CenterScreen;
 
             Label title = new Label();
-            title.Text = "虚拟机控制面板";
+            title.Text = vmName + " 控制面板";
             title.Font = new Font("Microsoft YaHei UI", 14F, FontStyle.Bold, GraphicsUnit.Point);
             title.ForeColor = Color.FromArgb(32, 38, 46);
             title.AutoSize = true;

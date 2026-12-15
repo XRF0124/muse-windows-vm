@@ -8,6 +8,7 @@ $WindowsIsoPath = 'D:\ISO\Windows11.iso'
 $WindowsImageName = 'auto'
 $TimeZone = 'China Standard Time'
 # Unattend 需要微软官方 Windows ADK 中的 oscdimg.exe；Manual 由用户完成安装界面，不需要重打包 ISO。
+# 选择 Manual 时还必须设置 GuestAccountMode='Manual'、EnableAutoLogon=$false，并按 README 的手动步骤传入凭据。
 $WindowsInstallMode = 'Unattend' # 可选：Unattend / Manual
 
 # CPU：默认使用主机逻辑处理器的 50%。CpuCount=0 表示按百分比自动计算。

@@ -68,11 +68,14 @@ function Get-MuseRepositoryUrl {
     if ($ConfiguredUrl -and $ConfiguredUrl -notmatch '^<') { return $ConfiguredUrl.TrimEnd('/') }
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
     if ($git) {
-        $url = (& $git.Source -C $SourceRoot config --get remote.origin.url 2>$null | Select-Object -First 1)
-        if ($LASTEXITCODE -eq 0 -and $url) {
-            $url = $url.Trim()
+        $url = @(& $git.Source -C $SourceRoot config --get remote.origin.url 2>$null)
+        $gitExitCode = $LASTEXITCODE
+        if ($gitExitCode -eq 0 -and $url.Count -gt 0) {
+            $url = ([string]$url[0]).Trim()
             if ($url -match '^git@github\.com:(.+)$') { $url = 'https://github.com/' + $Matches[1] }
-            return $url.TrimEnd('/').Replace('.git', '')
+            $url = $url.TrimEnd('/')
+            if ($url.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) { $url = $url.Substring(0, $url.Length - 4) }
+            return $url
         }
     }
     return '<GitHub 仓库链接>'
@@ -246,7 +249,20 @@ function New-MuseDeploymentReport {
 }
 
 try {
-    $sourceRoot = Split-Path -Parent $PSScriptRoot
+    $sourceRoot = $PSScriptRoot
+    $requiredScripts = @(
+        'scripts\Common.ps1',
+        'scripts\Create-VM.ps1',
+        'scripts\Configure-Resources.ps1',
+        'scripts\Install-Controller.ps1',
+        'scripts\Install-GpuDriver.ps1',
+        'src\VmController.cs'
+    )
+    foreach ($relativePath in $requiredScripts) {
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot $relativePath) -PathType Leaf)) {
+            throw "仓库文件不完整，缺少 $relativePath。请重新完整下载仓库，不要只复制 install.ps1。"
+        }
+    }
     if (-not $ConfigPath) {
         $local = Join-Path $sourceRoot 'config.local.ps1'
         $ConfigPath = if (Test-Path -LiteralPath $local) { $local } else { Join-Path $sourceRoot 'config.example.ps1' }
@@ -273,7 +289,7 @@ try {
     if ($ValidateOnly) {
         $createValidation = $null
         if ($Stage -eq 'Auto') {
-            $createValidation = (& (Join-Path $PSScriptRoot 'Create-VM.ps1') -ConfigPath $ConfigPath -WindowsIsoPath $WindowsIsoPath -WindowsInstallMode $WindowsInstallMode -ValidateOnly -NoStart | ConvertFrom-Json)
+            $createValidation = (& (Join-Path $PSScriptRoot 'scripts\Create-VM.ps1') -ConfigPath $ConfigPath -WindowsIsoPath $WindowsIsoPath -WindowsInstallMode $WindowsInstallMode -ValidateOnly -NoStart | ConvertFrom-Json)
         }
         [ordered]@{ Success = $true; Stage = $Stage; VmName = $VmName; InstallMode = $WindowsInstallMode; Network = $networkPlan; ReportDirectory = $DeploymentReportPath; RepositoryResolved = ($repositoryUrl -notmatch '^<'); CreateValidation = $createValidation } | ConvertTo-Json -Depth 6 -Compress
         exit 0
@@ -284,20 +300,20 @@ try {
         Assert-MuseAdministrator
         Assert-MuseHyperVReady
         if ($GpuPercent -gt 0) {
-            $gpuDetection = (& (Join-Path $PSScriptRoot 'Install-GpuDriver.ps1') -DetectOnly -ConfigPath $ConfigPath | ConvertFrom-Json)
+            $gpuDetection = (& (Join-Path $PSScriptRoot 'scripts\Install-GpuDriver.ps1') -DetectOnly -ConfigPath $ConfigPath | ConvertFrom-Json)
         }
     }
 
     $createResult = $null
     if ($Stage -eq 'Auto') {
         $createArguments = @{ ConfigPath = $ConfigPath; WindowsIsoPath = $WindowsIsoPath; WindowsInstallMode = $WindowsInstallMode; NoStart = [bool]$NoStart }
-        $createResult = (& (Join-Path $PSScriptRoot 'Create-VM.ps1') @createArguments | ConvertFrom-Json)
+        $createResult = (& (Join-Path $PSScriptRoot 'scripts\Create-VM.ps1') @createArguments | ConvertFrom-Json)
         if (-not $createResult.Success) { throw 'Create-VM 未成功。' }
     }
 
     $controllerResult = $null
     if ($Stage -in @('Auto', 'Configure', 'Controller')) {
-        $controllerResult = (& (Join-Path $PSScriptRoot 'Install-Controller.ps1') -ConfigPath $ConfigPath -SourceRoot $sourceRoot | ConvertFrom-Json)
+        $controllerResult = (& (Join-Path $PSScriptRoot 'scripts\Install-Controller.ps1') -ConfigPath $ConfigPath -SourceRoot $sourceRoot | ConvertFrom-Json)
         if (-not $controllerResult.Success -or -not (Test-Path -LiteralPath $controllerResult.Executable)) { throw '控制面板编译验收失败。' }
         if (-not $controllerResult.Shortcut -or -not (Test-Path -LiteralPath $controllerResult.Shortcut)) { throw '桌面“虚拟机”快捷方式验收失败。' }
     }
@@ -360,7 +376,7 @@ try {
                 if ($gpuDetection.HostDriverCopySupported) {
                     try {
                         $configuredCredential = New-Object PSCredential(".\$GuestUserName", $desiredPassword)
-                        $gpuInstall = (& (Join-Path $PSScriptRoot 'Install-GpuDriver.ps1') -ConfigPath $ConfigPath -Credential $configuredCredential -NoRestart | ConvertFrom-Json)
+                        $gpuInstall = (& (Join-Path $PSScriptRoot 'scripts\Install-GpuDriver.ps1') -ConfigPath $ConfigPath -Credential $configuredCredential -NoRestart | ConvertFrom-Json)
                         $state.GpuDriverStatus = $gpuInstall.Status
                         $state.GpuDriverHealthy = $gpuInstall.DriverHealthy
                         $state.GpuDriverTransferVerified = $gpuInstall.HashVerified

@@ -78,7 +78,8 @@ Set-ExecutionPolicy -Scope Process Bypass
 主流程依次完成：Hyper-V 检查、创建虚拟机、编译控制面板并验收桌面“虚拟机”入口、配置客户机静态 NAT/RDP、安装 Tailscale MSI、生成仓库外私人报告。已有虚拟机可运行 `.\install.ps1 -Stage Configure`；只验收控制面板可运行 `-Stage Controller`。
 
 - Hyper-V 按需启用时始终使用 `-NoRestart`。需要重启时只提示使用者自行操作，脚本不重启、断电或注销主机。
-- 默认 `Unattend` 模式把 `autounattend.xml` 注入本地复制的官方安装介质根目录，再用微软 ADK 的 `oscdimg.exe` 重打包，不再依赖第二张 Answer ISO。未安装 ADK 时会明确停止，可改用 `WindowsInstallMode = 'Manual'`。
+- 默认 `Unattend` 模式把 `autounattend.xml` 注入本地复制的官方安装介质根目录，再用微软 ADK 的 `oscdimg.exe` 重打包，不再依赖第二张 Answer ISO。未安装 ADK 时会在创建虚拟机前明确停止。
+- 没有 ADK 时可选手动安装，但必须同时设置 `$WindowsInstallMode='Manual'`、`$GuestAccountMode='Manual'`、`$EnableAutoLogon=$false`。先运行 `.\install.ps1 -NoStart` 只创建虚拟机和控制面板，再由用户明确启动虚拟机并完成 OOBE，最后运行 `$credential=Get-Credential -UserName muse; .\install.ps1 -Stage Configure -GuestCredential $credential`。Manual 不会被伪装成无人值守成功。
 - 创建前和真正 `Start-VM` 前都会检查当前可用内存与其他运行中虚拟机的占用；不足时提前报告，不硬启动。
 - 默认 Blank 仅用于首次无人值守。客户机就绪后，主流程设置随机强密码并同步自动登录；真实密码只写入仓库外的私人凭据文件。
 - 所有中文 PowerShell 脚本统一使用 **UTF-8 BOM**，避免 PowerShell 5.1 按本地代码页误读中文。

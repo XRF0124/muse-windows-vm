@@ -270,6 +270,9 @@ try {
     if ($GuestAccountMode -notin @('Manual', 'Blank')) { throw 'GuestAccountMode 只能是 Manual 或 Blank。' }
     if (-not $WindowsInstallMode) { $WindowsInstallMode = 'Unattend' }
     if ($WindowsInstallMode -notin @('Unattend', 'Manual')) { throw 'WindowsInstallMode 只能是 Unattend 或 Manual。' }
+    if ($WindowsInstallMode -eq 'Manual' -and $GuestAccountMode -eq 'Blank') {
+        throw "Manual 安装不会自动创建 Blank 账户。请同时设置 GuestAccountMode='Manual' 和 EnableAutoLogon=`$false；先用 -NoStart 创建，完成 OOBE 后在 Configure 阶段传入凭据。"
+    }
     if ($GuestAccountMode -eq 'Manual' -and $EnableAutoLogon) { throw 'Manual 模式不保存密码，因此不能自动配置自动登录。请关闭 EnableAutoLogon 或明确选择 Blank。' }
     if ($CpuPercent -lt 1 -or $CpuPercent -gt 100 -or $CpuCount -lt 0) { throw 'CPU 配置无效。' }
     if ($MemoryGB -lt 4 -or $StorageGB -lt 64 -or $GpuPercent -lt 0 -or $GpuPercent -gt 100 -or $HostMinimumFreeMemoryGB -lt 0) { throw '内存、存储、主机保留内存或 GPU 配置无效。' }

@@ -4,6 +4,8 @@ param(
     [string]$SourceRoot,
     [string]$DestinationPath,
     [string]$DesktopPath,
+    [string]$ShortcutName = '虚拟机',
+    [string]$ExecutableName = 'VmController',
     [switch]$NoShortcut
 )
 
@@ -12,6 +14,8 @@ $ErrorActionPreference = 'Stop'
 
 try {
     if (-not $SourceRoot) { $SourceRoot = Split-Path -Parent $PSScriptRoot }
+    if ($ShortcutName -match '[\\/:*?"<>|]' -or [string]::IsNullOrWhiteSpace($ShortcutName)) { throw 'ShortcutName 包含无效文件名字符。' }
+    if ($ExecutableName -notmatch '^[A-Za-z0-9._-]+$') { throw 'ExecutableName 只能包含字母、数字、点、下划线和连字符。' }
     if (-not $ConfigPath) {
         $local = Join-Path $SourceRoot 'config.local.ps1'
         $ConfigPath = if (Test-Path -LiteralPath $local) { $local } else { Join-Path $SourceRoot 'config.example.ps1' }
@@ -68,7 +72,7 @@ try {
 
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     if (-not (Test-Path -LiteralPath $compiler)) { throw '找不到 .NET Framework C# 编译器 csc.exe。' }
-    $executable = Join-Path $DestinationPath 'VmController.exe'
+    $executable = Join-Path $DestinationPath ($ExecutableName + '.exe')
     $compilerOutput = & $compiler /nologo /target:winexe /platform:anycpu /optimize+ `
         /win32manifest:"$manifest" /out:"$executable" `
         /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll `
@@ -80,13 +84,13 @@ try {
     $shortcutPath = $null
     if (-not $NoShortcut) {
         New-Item -ItemType Directory -Path $DesktopPath -Force | Out-Null
-        $shortcutPath = Join-Path $DesktopPath '虚拟机.lnk'
+        $shortcutPath = Join-Path $DesktopPath ($ShortcutName + '.lnk')
         $shell = New-Object -ComObject WScript.Shell
         $shortcut = $shell.CreateShortcut($shortcutPath)
         $shortcut.TargetPath = $executable
         $shortcut.Arguments = '--config "' + $controllerJson + '"'
         $shortcut.WorkingDirectory = $DestinationPath
-        $shortcut.Description = 'Muse Windows 虚拟机控制面板'
+        $shortcut.Description = "$VmName 虚拟机控制面板"
         $shortcut.Save()
         if (-not (Test-Path -LiteralPath $shortcutPath)) { throw "桌面快捷方式未生成：$shortcutPath" }
         $verifiedShortcut = $shell.CreateShortcut($shortcutPath)
