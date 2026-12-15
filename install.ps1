@@ -23,6 +23,31 @@ function New-MusePassword {
     return ([Convert]::ToBase64String($bytes).Replace('+', 'A').Replace('/', 'B') + 'a1!')
 }
 
+function Convert-MuseSecureString {
+    param([Parameter(Mandatory = $true)][Security.SecureString]$Secure)
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secure)
+    try {
+        return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    } finally {
+        if ($bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    }
+}
+
+function New-MuseInitialGuestCredential {
+    param([string]$Mode, [string]$UserName, [string]$Password)
+    if ([string]::IsNullOrEmpty($Password)) {
+        if ($Mode -ne 'Blank') {
+            throw '当前没有可用的 Guest 凭据。Manual 模式请通过 -GuestCredential 只读入内存；不要写入配置文件或仓库。'
+        }
+        # PowerShell Direct 首次连接无人值守创建的空密码账户时，必须使用真正为空的 SecureString。
+        # ConvertTo-SecureString -String '' 在 Windows PowerShell 5.1 中会拒绝空字符串。
+        $securePassword = New-Object System.Security.SecureString
+    } else {
+        $securePassword = ConvertTo-SecureString -String $Password -AsPlainText -Force
+    }
+    return New-Object System.Management.Automation.PSCredential($UserName, $securePassword)
+}
+
 function Write-MusePrivateText {
     param([string]$Path, [string]$Text)
     $parent = Split-Path -Parent $Path
@@ -146,27 +171,42 @@ function Set-MuseGuestNetworkAndIdentity {
             $adapter = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and -not $_.Virtual } | Select-Object -First 1
             if (-not $adapter) { $adapter = Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1 }
             if (-not $adapter) { throw '客户机没有可用网卡。' }
+            Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -Dhcp Disabled -ErrorAction SilentlyContinue
+            # 必须先添加静态地址再清理旧地址：Guest 在配置过程中若瞬间没有任何 IPv4 地址，
+            # WinRM / PowerShell Direct 会话会以“正在关闭”断开，导致配置半途失败。
+            $existingStatic = Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -IPAddress $Network.GuestAddress -ErrorAction SilentlyContinue
+            if (-not $existingStatic) {
+                New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $Network.GuestAddress -PrefixLength ([int]$Network.PrefixLength) -ErrorAction Stop | Out-Null
+            }
             Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-                Where-Object { $_.IPAddress -ne '127.0.0.1' } | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
+                Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -ne $Network.GuestAddress } | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
             Get-NetRoute -InterfaceIndex $adapter.ifIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
                 Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
-            New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $Network.GuestAddress -PrefixLength ([int]$Network.PrefixLength) -DefaultGateway $Network.HostAddress -ErrorAction Stop | Out-Null
+            New-NetRoute -InterfaceIndex $adapter.ifIndex -DestinationPrefix '0.0.0.0/0' -NextHop $Network.HostAddress -ErrorAction SilentlyContinue | Out-Null
             Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses @($Network.DnsServers) -ErrorAction Stop
             Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private -ErrorAction SilentlyContinue
 
             Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
-            $secure = ConvertTo-SecureString $Password -AsPlainText -Force
-            Set-LocalUser -Name $Name -Password $secure -ErrorAction Stop
+            $isBlankPassword = [string]::IsNullOrEmpty([string]$Password)
+            if ($isBlankPassword) {
+                # Blank 模式按使用者要求保留空密码；net user 对本地账户设置真正空密码，
+                # 再放开 LimitBlankPasswordUse 以便 RDP / PowerShell Direct 可空密码登录。
+                $netOut = (& "$env:SystemRoot\System32\net.exe" user $Name '""' 2>&1 | Out-String).Trim()
+                if ($LASTEXITCODE -ne 0) { throw "设置空密码失败（net user 退出代码 $LASTEXITCODE）：$netOut" }
+            } else {
+                $secure = ConvertTo-SecureString $Password -AsPlainText -Force
+                Set-LocalUser -Name $Name -Password $secure -ErrorAction Stop
+            }
             $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
             if ($AutoLogon) {
                 Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value '1'
                 Set-ItemProperty -Path $winlogon -Name DefaultUserName -Value $Name
-                Set-ItemProperty -Path $winlogon -Name DefaultPassword -Value $Password
+                Set-ItemProperty -Path $winlogon -Name DefaultPassword -Value ([string]$Password)
             } else {
                 Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value '0'
                 Remove-ItemProperty -Path $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
             }
-            Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -Value 1
+            Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -Value $(if ($isBlankPassword) { 0 } else { 1 })
             Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1
 
             foreach ($ruleName in @('Muse RDP private networks', 'Muse ICMP private networks')) {
@@ -174,7 +214,7 @@ function Set-MuseGuestNetworkAndIdentity {
             }
             New-NetFirewallRule -DisplayName 'Muse RDP private networks' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389 -RemoteAddress @($Network.HostAddress, '100.64.0.0/10') -Profile Any | Out-Null
             New-NetFirewallRule -DisplayName 'Muse ICMP private networks' -Direction Inbound -Action Allow -Protocol ICMPv4 -RemoteAddress @($Network.HostAddress, '100.64.0.0/10') -Profile Any | Out-Null
-            [pscustomobject]@{ Interface = $adapter.Name; Address = $Network.GuestAddress; RdpEnabled = $true; PasswordConfigured = $true }
+            [pscustomobject]@{ Interface = $adapter.Name; Address = $Network.GuestAddress; RdpEnabled = $true; PasswordConfigured = (-not $isBlankPassword); BlankPassword = $isBlankPassword }
         } -ArgumentList $Plan, $UserName, $plainPassword, $EnableAutomaticLogon -ErrorAction Stop
     } finally {
         $plainPassword = $null
@@ -276,11 +316,14 @@ function New-MuseDeploymentReport {
     }
     $ip = if ($State.TailscaleIPv4) { [string]$State.TailscaleIPv4 } else { '<100.x.x.x>' }
     $repository = if ($State.RepositoryUrl) { [string]$State.RepositoryUrl } else { '<GitHub 仓库链接>' }
-    $prompt = "我给你分了一台本地 Windows 虚拟机，仓库是 $repository，虚拟机 Tailscale 地址是 $ip，Windows 用户名是 $($State.GuestUserName)，密码私聊单独给你，你先打开仓库读 docs/muse-setup.md，按手册把远程这一套一次配好：接 Tailscale 进同一个私有网络、远程桌面连进来截图实测能看屏幕点鼠标打字、配好新消息检测和断线自动重连，只操作这台虚拟机不碰我的主桌面，涉及登录扫码验证码付款停下来叫我，配完向我汇报结果。"
+    $passwordText = [string]$State.GuestPassword
+    $passwordDisplay = if ([string]::IsNullOrEmpty($passwordText)) { '（空密码，直接回车）' } else { $passwordText }
+    $passwordNote = if ([string]::IsNullOrEmpty($passwordText)) { '密码为空（登录时直接回车）' } else { '密码私聊单独给你' }
+    $prompt = "我给你分了一台本地 Windows 虚拟机，仓库是 $repository，虚拟机 Tailscale 地址是 $ip，Windows 用户名是 $($State.GuestUserName)，$passwordNote，你先打开仓库读 docs/muse-setup.md，按手册把远程这一套一次配好：接 Tailscale 进同一个私有网络、远程桌面连进来截图实测能看屏幕点鼠标打字、配好新消息检测和断线自动重连，只操作这台虚拟机不碰我的主桌面，涉及登录扫码验证码付款停下来叫我，配完向我汇报结果。"
     $promptPath = Join-Path $Directory 'muse-connect-one-line.txt'
     $credentialPath = Join-Path $Directory 'muse-credentials.txt'
     Write-MusePrivateText -Path $promptPath -Text $prompt
-    Write-MusePrivateText -Path $credentialPath -Text ("Windows 用户名：{0}`r`nWindows 密码：{1}`r`n此文件含私密信息，不得上传 GitHub。" -f $State.GuestUserName, [string]$State.GuestPassword)
+    Write-MusePrivateText -Path $credentialPath -Text ("Windows 用户名：{0}`r`nWindows 密码：{1}`r`n此文件含私密信息，不得上传 GitHub。" -f $State.GuestUserName, $passwordDisplay)
     $complete = ($ip -match '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$' -and $repository -notmatch '^<' -and [bool]$State.TailscaleConnected -and [string]$State.GuestUserName)
     [pscustomobject]@{ PromptPath = $promptPath; CredentialPath = $credentialPath; Complete = $complete; Status = if ($complete) { 'Ready' } else { 'NeedsLoginOrRepository' } }
 }
@@ -377,8 +420,8 @@ try {
     if ($Stage -eq 'ResumeAfterTailscale') {
         if (-not $GuestCredential) {
             if ($null -eq $existingState.GuestPassword) { throw '私人状态中缺少 Windows 凭据，无法通过 PowerShell Direct 回读 Tailscale。请从本次部署报告恢复，不要复用其他虚拟机凭据。' }
-            $resumeSecurePassword = ConvertTo-SecureString ([string]$existingState.GuestPassword) -AsPlainText -Force
-            $GuestCredential = New-Object PSCredential($GuestUserName, $resumeSecurePassword)
+            # Blank 模式密码为空字符串，不能用 ConvertTo-SecureString -String ''（Windows PowerShell 5.1 会拒绝）。
+            $GuestCredential = New-MuseInitialGuestCredential -Mode $GuestAccountMode -UserName $GuestUserName -Password ([string]$existingState.GuestPassword)
         }
         $resumeSession = $null
         try {
@@ -406,13 +449,16 @@ try {
             $GuestCredential = New-Object PSCredential($GuestUserName, (ConvertTo-SecureString $existingState.GuestPassword -AsPlainText -Force))
         }
         if (-not $GuestCredential) {
-            $initialPassword = ConvertTo-SecureString $GuestPassword -AsPlainText -Force
-            $GuestCredential = New-Object PSCredential($GuestUserName, $initialPassword)
+            $GuestCredential = New-MuseInitialGuestCredential -Mode $GuestAccountMode -UserName $GuestUserName -Password $GuestPassword
         }
         $session = Wait-MuseGuestSession -VmName $VmName -Credential $GuestCredential -TimeoutMinutes $GuestInstallTimeoutMinutes
         try {
             $desiredPassword = $null
-            if ($existingState -and $existingState.GuestPassword) {
+            if ($GuestAccountMode -eq 'Blank' -and [string]::IsNullOrEmpty($GuestPassword) -and (-not $existingState -or [string]::IsNullOrEmpty([string]$existingState.GuestPassword))) {
+                # Blank 模式默认保持空密码（使用者明确要求，不想记随机强密码）。
+                # 需要强密码时改用 Manual，或在配置中显式填写 $GuestPassword。
+                $desiredPassword = New-Object System.Security.SecureString
+            } elseif ($existingState -and $existingState.GuestPassword) {
                 $desiredPassword = ConvertTo-SecureString $existingState.GuestPassword -AsPlainText -Force
             } elseif ($GuestPassword) {
                 $desiredPassword = ConvertTo-SecureString $GuestPassword -AsPlainText -Force

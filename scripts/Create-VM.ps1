@@ -120,8 +120,20 @@ function New-PrivateNetwork {
 function New-UnattendXml {
     $safeComputerName = [Security.SecurityElement]::Escape($VmName)
     $safeImageName = [Security.SecurityElement]::Escape($WindowsImageName)
+    $imageKey = '/IMAGE/NAME'
+    $imageValue = $safeImageName
+    if ($WindowsImageIndex -and [int]$WindowsImageIndex -gt 0) {
+        $imageKey = '/IMAGE/INDEX'
+        $imageValue = [string][int]$WindowsImageIndex
+    }
     $safeUserName = [Security.SecurityElement]::Escape($GuestUserName)
     $safeTimeZone = [Security.SecurityElement]::Escape($TimeZone)
+    # 无人值守安装必须提供一个可接受的密钥来跳过“产品密钥”页面；默认使用微软公开的
+    # Windows 11 专业版 KMS 客户端安装密钥，只用于通过安装界面，不代表已激活。
+    $productKey = if ($WindowsProductKey) { ([string]$WindowsProductKey).ToUpperInvariant() } else { 'W269N-WFGWX-YVC9B-4J6C9-T83GX' }
+    $productKey = $productKey -replace '\s', ''
+    if ($productKey -notmatch '^([A-Z0-9]{5}-){4}[A-Z0-9]{5}$') { throw 'WindowsProductKey 格式无效。' }
+    $safeProductKey = [Security.SecurityElement]::Escape($productKey)
     $accountBlock = ''
     $autoLogonBlock = ''
     $blankPasswordCommands = ''
@@ -171,7 +183,7 @@ function New-UnattendXml {
                         <CreatePartition wcm:action="add"><Order>3</Order><Extend>true</Extend><Type>Primary</Type></CreatePartition>
                     </CreatePartitions>
                     <ModifyPartitions>
-                        <ModifyPartition wcm:action="add"><Active>true</Active><Format>FAT32</Format><Label>System</Label><Order>1</Order><PartitionID>1</PartitionID></ModifyPartition>
+                        <ModifyPartition wcm:action="add"><Format>FAT32</Format><Label>System</Label><Order>1</Order><PartitionID>1</PartitionID></ModifyPartition>
                         <ModifyPartition wcm:action="add"><Format>NTFS</Format><Label>Windows</Label><Letter>C</Letter><Order>2</Order><PartitionID>3</PartitionID></ModifyPartition>
                     </ModifyPartitions>
                     <DiskID>0</DiskID><WillWipeDisk>true</WillWipeDisk>
@@ -180,10 +192,10 @@ function New-UnattendXml {
             </DiskConfiguration>
             <DynamicUpdate><Enable>false</Enable><WillShowUI>OnError</WillShowUI></DynamicUpdate>
             <ImageInstall><OSImage>
-                <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>$safeImageName</Value></MetaData></InstallFrom>
+                <InstallFrom><MetaData wcm:action="add"><Key>$imageKey</Key><Value>$imageValue</Value></MetaData></InstallFrom>
                 <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo><WillShowUI>OnError</WillShowUI>
             </OSImage></ImageInstall>
-            <UserData><AcceptEula>true</AcceptEula><FullName>Muse</FullName><Organization>MuseWindowsVM</Organization></UserData>
+            <UserData><AcceptEula>true</AcceptEula><FullName>Muse</FullName><Organization>MuseWindowsVM</Organization><ProductKey><Key>$safeProductKey</Key><WillShowUI>Never</WillShowUI></ProductKey></UserData>
         </component>
     </settings>
     <settings pass="specialize">
@@ -247,15 +259,23 @@ function New-BootableAnswerIso {
     $xmlPath = Join-Path $mediaDirectory 'autounattend.xml'
     [IO.File]::WriteAllText($xmlPath, $Xml, (New-Object System.Text.UTF8Encoding($true)))
     $biosBoot = Join-Path $mediaDirectory 'boot\etfsboot.com'
-    $efiBoot = Join-Path $mediaDirectory 'efi\microsoft\boot\efisys.bin'
+    # Hyper-V Gen2 无人值守启动必须使用免“按任意键”提示的 UEFI 启动镜像；
+    # efisys.bin 会等待按键，超时后固件报 “The boot loader failed”。
+    $efiBoot = Join-Path $mediaDirectory 'efi\microsoft\boot\efisys_noprompt.bin'
+    if (-not (Test-Path -LiteralPath $efiBoot)) { $efiBoot = Join-Path $mediaDirectory 'efi\microsoft\boot\efisys.bin' }
     if (-not (Test-Path -LiteralPath $biosBoot) -or -not (Test-Path -LiteralPath $efiBoot)) {
         throw '官方 ISO 缺少 BIOS/UEFI 启动文件，已停止重打包。请使用微软官方 Windows 11 ISO。'
     }
     if (Test-Path -LiteralPath $IsoPath) { Remove-Item -LiteralPath $IsoPath -Force -ErrorAction Stop }
     $bootData = "2#p0,e,b`"$biosBoot`"#pEF,e,b`"$efiBoot`""
-    & $oscdimg "-bootdata:$bootData" -o -m -u2 -udfver102 $mediaDirectory $IsoPath
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $IsoPath)) {
-        throw "oscdimg 重打包失败，退出代码 $LASTEXITCODE。未创建可启动应答介质。"
+    $oscdimgStdout = Join-Path $WorkingDirectory 'oscdimg.stdout.log'
+    $oscdimgStderr = Join-Path $WorkingDirectory 'oscdimg.stderr.log'
+    $oscdimgArguments = @("-bootdata:$bootData", '-o', '-m', '-u2', '-udfver102', "`"$mediaDirectory`"", "`"$IsoPath`"")
+    $oscdimgProcess = Start-Process -FilePath $oscdimg -ArgumentList $oscdimgArguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $oscdimgStdout -RedirectStandardError $oscdimgStderr -ErrorAction Stop
+    $oscdimgExitCode = $oscdimgProcess.ExitCode
+    if ($oscdimgExitCode -ne 0 -or -not (Test-Path -LiteralPath $IsoPath)) {
+        $logTail = @($oscdimgStdout, $oscdimgStderr) | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Content -LiteralPath $_ -Tail 20 -ErrorAction SilentlyContinue } | Out-String
+        throw "oscdimg 重打包失败，退出代码 $oscdimgExitCode。日志：$oscdimgStdout；$oscdimgStderr。$logTail"
     }
 }
 
@@ -299,6 +319,7 @@ try {
     $selectedImage = Test-WindowsIso -Path $WindowsIsoPath -ImageName $WindowsImageName
     # 自动应答文件必须使用 ISO 中的真实版本名，不能写入 auto。
     $WindowsImageName = $selectedImage.ImageName
+    $WindowsImageIndex = [int]$selectedImage.ImageIndex
     $oscdimgPath = if ($WindowsInstallMode -eq 'Unattend') { Resolve-Oscdimg } else { $null }
 
     if ($ValidateOnly) {

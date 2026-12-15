@@ -6,6 +6,9 @@ $VmStoragePath = 'D:\MuseWindowsVM-Data'
 $WindowsIsoPath = 'D:\ISO\Windows11.iso'
 # auto 自动选择官方 ISO 中的 Windows 11 专业版（兼容中英文版本名）；也可填完整 ImageName。
 $WindowsImageName = 'auto'
+# 可选：Windows 11 产品密钥（只用于跳过无人值守安装的“产品密钥”页面）。
+# 留空时使用微软公开的 Windows 11 专业版 KMS 客户端安装密钥，不代表已激活。
+$WindowsProductKey = ''
 $TimeZone = 'China Standard Time'
 # Unattend 需要微软官方 Windows ADK 中的 oscdimg.exe；Manual 由用户完成安装界面，不需要重打包 ISO。
 # 选择 Manual 时还必须设置 GuestAccountMode='Manual'、EnableAutoLogon=$false，并按 README 的手动步骤传入凭据。
@@ -32,11 +35,11 @@ $GuestIpAddress = ''
 $GuestDnsServers = @('1.1.1.1', '8.8.8.8')
 
 # muse 专用账户：Manual 由使用者在 OOBE 中自行创建账户并设置密码；
-# Blank 创建空密码 muse 账户，可降低自动化门槛，但安全性更低，只允许配合 Tailscale 使用。
-$GuestAccountMode = 'Blank' # 可选：Manual / Blank；主流程会在客户机就绪后设置随机强密码并同步自动登录。
+# Blank 创建空密码 muse 账户，主流程保持空密码并同步自动登录，只允许配合私有 NAT / Tailscale 使用。
+$GuestAccountMode = 'Blank' # 可选：Manual / Blank；Blank 保持空密码，不会擅自改成随机强密码。
 $GuestUserName = 'muse'
 $EnableAutoLogon = $true     # 当前仅 Blank 模式支持初始自动登录。
-$GuestPassword = ''          # 已有虚拟机的当前密码；新建 Blank 虚拟机保持为空，不要提交真实密码。
+$GuestPassword = ''          # 留空 = Blank 模式保持空密码；显式填写才会改成该密码。不要提交真实密码。
 $GuestInstallTimeoutMinutes = 60
 
 # 仅从 Tailscale 官方地址下载并安装 AMD64 MSI；登录由使用者自己完成。
