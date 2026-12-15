@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('Auto', 'Configure', 'Controller', 'ResumeAfterTailscale', 'Report')]
+    [ValidateSet('Auto', 'Configure', 'Controller', 'ResumeAfterTailscale', 'Report', 'TailscaleLink')]
     [string]$Stage = 'Auto',
     [string]$ConfigPath,
     [string]$WindowsIsoPath,
@@ -263,6 +263,78 @@ function Get-MuseTailscaleState {
     return Convert-MuseTailscaleStatus -ServiceInstalled $guestState.ServiceInstalled -ServiceRunning $guestState.ServiceRunning -Status $guestState.Status
 }
 
+function Get-MuseTailscaleLoginLink {
+    param($Session)
+    # 在客户机里触发 Tailscale 登录并取回官方授权链接，供部署 AI 转发到聊天页面。
+    # 只生成链接，绝不代替使用者登录，也不接触账号、密码或验证码。
+    return Invoke-Command -Session $Session -ScriptBlock {
+        $ErrorActionPreference = 'Stop'
+        $executable = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+        if (-not (Test-Path -LiteralPath $executable)) { $executable = Join-Path ${env:ProgramFiles(x86)} 'Tailscale\tailscale.exe' }
+        if (-not (Test-Path -LiteralPath $executable)) { throw '虚拟机里尚未找到 Tailscale CLI，请先完成 Auto 或 Configure 安装官方 MSI。' }
+        $service = Get-Service -Name Tailscale -ErrorAction Stop
+        if ($service.Status -ne 'Running') { Start-Service -Name Tailscale -ErrorAction Stop }
+
+        function Read-MuseGuestTailscaleStatus {
+            try {
+                $raw = (& $executable status --json 2>$null | Out-String).Trim()
+                if (-not $raw) { return $null }
+                return ($raw | ConvertFrom-Json)
+            } catch { return $null }
+        }
+
+        $status = Read-MuseGuestTailscaleStatus
+        $backendState = if ($status) { [string]$status.BackendState } else { '' }
+        $authUrl = if ($status -and $status.AuthURL) { [string]$status.AuthURL } else { '' }
+        $triggered = $false
+        if ($backendState -eq 'NeedsLogin' -and [string]::IsNullOrEmpty($authUrl)) {
+            $logDirectory = 'C:\MuseSetup\Tailscale'
+            New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+            $outLog = Join-Path $logDirectory 'login-out.txt'
+            $errLog = Join-Path $logDirectory 'login-err.txt'
+            Remove-Item -LiteralPath $outLog, $errLog -ErrorAction SilentlyContinue
+            $loginProcess = Start-Process -FilePath $executable -ArgumentList 'login' -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -WindowStyle Hidden
+            $triggered = $true
+            $deadline = (Get-Date).AddSeconds(25)
+            while ((Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 700
+                $status = Read-MuseGuestTailscaleStatus
+                if ($status) {
+                    $backendState = [string]$status.BackendState
+                    if ($status.AuthURL) { $authUrl = [string]$status.AuthURL; break }
+                    if ($backendState -eq 'Running') { break }
+                }
+                foreach ($logPath in @($outLog, $errLog)) {
+                    if (Test-Path -LiteralPath $logPath) {
+                        $text = [IO.File]::ReadAllText($logPath)
+                        $match = [regex]::Match($text, 'https://login\.tailscale\.com/[A-Za-z0-9/_\-\?=&]+')
+                        if ($match.Success) { $authUrl = $match.Value; break }
+                    }
+                }
+                if ($authUrl) { break }
+            }
+        }
+
+        $ipv4 = ''
+        $online = $false
+        if ($status) {
+            if ($status.Self) {
+                $online = [bool]$status.Self.Online
+                foreach ($ip in @($status.Self.TailscaleIPs)) {
+                    if ([string]$ip -match '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$') { $ipv4 = [string]$ip; break }
+                }
+            }
+        }
+        [pscustomobject]@{
+            Triggered = $triggered
+            BackendState = $backendState
+            AuthURL = $authUrl
+            Connected = ($backendState -eq 'Running' -and $online -and -not [string]::IsNullOrEmpty($ipv4))
+            TailscaleIPv4 = $ipv4
+        }
+    } -ErrorAction Stop
+}
+
 function Install-MuseTailscaleMsi {
     param($Session, [string]$SourceUrl, [string]$WorkingPath, [string]$ExpectedSha256)
     $downloadDirectory = Join-Path $WorkingPath 'downloads'
@@ -389,6 +461,34 @@ try {
         $resumeVm = Get-VM -Name $VmName -ErrorAction Stop
         if ($resumeVm.State -ne 'Running') { throw '虚拟机当前未运行，无法读取 Tailscale 登录状态。请先由你通过控制面板开机，再重新执行 ResumeAfterTailscale；本阶段不会替你开机。' }
         if (-not $existingState) { throw '没有找到本次部署的私人状态，不能复用旧地址或编造交接话术。请先完成 Auto 或 Configure。' }
+    }
+    if ($Stage -eq 'TailscaleLink') {
+        Assert-MuseAdministrator
+        Assert-MuseHyperVReady
+        $linkVm = Get-VM -Name $VmName -ErrorAction Stop
+        if ($linkVm.State -ne 'Running') { throw '虚拟机当前未运行，无法生成 Tailscale 登录链接。请先由你通过控制面板开机，再重新执行 TailscaleLink；本阶段不会替你开机。' }
+        if (-not $existingState) { throw '没有找到本次部署的私人状态，不能编造登录链接。请先完成 Auto 或 Configure。' }
+        $linkPassword = if ($null -ne $existingState.GuestPassword) { [string]$existingState.GuestPassword } else { [string]$GuestPassword }
+        $linkCredential = New-MuseInitialGuestCredential -Mode $GuestAccountMode -UserName $GuestUserName -Password $linkPassword
+        $linkSession = $null
+        try {
+            $linkSession = New-PSSession -VMName $VmName -Credential $linkCredential -ErrorAction Stop
+            $linkResult = Get-MuseTailscaleLoginLink -Session $linkSession
+        } finally {
+            if ($linkSession) { Remove-PSSession $linkSession -ErrorAction SilentlyContinue }
+        }
+        [ordered]@{
+            Success = $true
+            Stage = 'TailscaleLink'
+            BackendState = $linkResult.BackendState
+            AuthURL = $linkResult.AuthURL
+            LoginTriggered = $linkResult.Triggered
+            Connected = $linkResult.Connected
+            TailscaleIPv4 = $linkResult.TailscaleIPv4
+            UserAction = '把 AuthURL 原样完整发到聊天页面，由使用者本人打开并登录同一个 Tailscale 私有网络；部署 AI 不代替登录、不索要账号密码或验证码。使用者回复登录完成后，执行 -Stage ResumeAfterTailscale 回读状态。'
+            Message = if ($linkResult.Connected) { 'Tailscale 已经连接，无需再登录。' } elseif ($linkResult.AuthURL) { '已生成 Tailscale 官方登录授权链接；请发到聊天页面让使用者本人点击登录，链接有时效，过期后重新运行本阶段。' } else { '暂未获取到 Tailscale 授权链接；请检查客户机 Tailscale 服务与日志后重试。' }
+        } | ConvertTo-Json -Depth 6 -Compress
+        exit 0
     }
 
     $resourceSettingsPath = $null

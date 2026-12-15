@@ -131,7 +131,7 @@ $EnableAutoLogon = $false
 
 登录和交接按这几步走，部署 AI 必须一步步说清、不能跳步：
 
-1. 部署 AI 在虚拟机里装好 Tailscale 后停下来，叫使用者自己打开虚拟机里的 Tailscale，登录和 Muse 同一个 Tailscale 账号，加入同一个私有网络；部署 AI 不替使用者登录、不索要密码或验证码。
+1. 部署 AI 在虚拟机里装好 Tailscale 后停下来。此时服务通常为 `NeedsLogin`，没有有效 `AuthURL`：部署 AI 可在管理员 PowerShell 运行 `.\install.ps1 -Stage TailscaleLink`，脚本会在客户机里触发 `tailscale login` 并返回官方登录链接 `AuthURL`（形如 `https://login.tailscale.com/a/...`）。**把这个链接原样发到聊天页面**，让使用者本人点开、登录自己的 Tailscale 账号并加入同一个私有网络；部署 AI 不替使用者登录、不索要密码或验证码。链接有时效，过期后重新执行 `-Stage TailscaleLink` 生成新链接。
 2. 使用者登录完，回到部署对话里告诉部署 AI「Tailscale 登录好了」。部署 AI 使用同一份本地配置执行：
 
    ```powershell
