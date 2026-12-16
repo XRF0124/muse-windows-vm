@@ -171,7 +171,7 @@ $EnableAutoLogon = $false
 - 只读检查主机管理员权限、Hyper-V、VM 状态/CPU/固定内存/检查点、AutomaticStart/StopAction、GPU 分区和配额、MMIO、私有网络/NAT/主机地址、网络冲突、驱动版本对比、主机空闲内存和磁盘。
 - 虚拟机运行时再只读检查客户机静态 IP、路由、DNS 解析、RDP/NLA/空密码限制、防火墙规则、自动登录、NVIDIA 设备/`nvlddmkm`/`nvidia-smi`、Tailscale 状态和当前电源/屏保/锁屏/RDP 超时/更新重启策略。
 - **不会启用 Windows 功能、不会创建或启动虚拟机、不会调用 GPU 复制/清单生成、不会写 `deployment-state.json`、不会改配置。** 虚拟机未运行或 Manual 模式没有凭据且未传 `-GuestCredential` 时，客户机检查直接标记 `SKIP`，不等待、不开机。
-- 如果虚拟机网卡没有连接到配置的 `VmSwitchName`（例如仍接在 `Default Switch`），Doctor 判定它不是本仓库托管网络的 VM：仓库专用的 `NetworkConfiguration`、客户机静态 IP/默认路由/DNS 配置、Muse 防火墙规则和客户机 GPU 驱动交付检查改为 `SKIP`，并在提示和证据中保留实际只读观测值；通用 RDP/NLA、自动登录、Tailscale 和稳定性现状检查继续执行。
+- 如果虚拟机网卡没有连接到配置的 `VmSwitchName`（例如仍接在 `Default Switch`），Doctor 会把报告顶层 `Managed` 标为 `false` 并在 `ManagedBasis` 写明依据；只有仓库专用的 `NetworkConfiguration`、客户机 `StaticIP`、`DefaultRoute`、`DnsConfigured` 和 `FirewallRules` 改为 `SKIP`，并保留实际只读观测值。客户机 GPU 三项（`GpuDevice`、`Nvlddmkm`、`NvidiaSmi`）只按虚拟机是否存在 GPU 分区适配器判定：有适配器时正常判 `OK`/`FAIL`，`Get-VMGpuPartitionAdapter` 返回 0 项时才标 `SKIP`。通用 RDP/NLA、自动登录、Tailscale 和稳定性现状检查继续执行。
 - 终端输出默认把 Tailscale CGNAT 地址打码；完整报告写入 `DeploymentReportPath\doctor-<时间戳>.json`。
 - 旧 `deployment-state.json` 缺少 `HostDriverVersion` / `HostDriverFolder` 时只报 `WARN`。新一次 GPU 安装成功会把 `DriverVersion` 和 `FolderName` 记录到状态中。
 

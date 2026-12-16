@@ -2,6 +2,12 @@
 
 本项目按部署实测持续迭代；所有真实密码、Tailscale 地址、NAT 地址和私人报告只保存在仓库外，不写入本仓库。
 
+## 阶段 B 第 1 批补充修正 2
+
+- **Doctor `Managed` 标记**：报告顶层新增 `Managed`（是否仓库托管网络）和 `ManagedBasis`（判定依据，记录虚拟机网卡交换机、配置的 `VmSwitchName` 及是否匹配）。
+- **缩小网络类 `SKIP` 范围**：只有 `NetworkConfiguration`、`StaticIP`、`DefaultRoute`、`DnsConfigured`、`FirewallRules` 在虚拟机网卡不在配置的 `VmSwitchName` 上时标 `SKIP`。
+- **GPU 三项独立判定**：`GpuDevice`、`Nvlddmkm`、`NvidiaSmi` 改为按 `Get-VMGpuPartitionAdapter` 是否返回适配器判定；有适配器就正常判 `OK`/`FAIL`，返回 0 项时才标 `SKIP`，不再因网卡不在仓库交换机上而跳过。
+
 ## 阶段 B 第 1 批补充修正
 
 - **Doctor 对非本仓库托管 VM 的检查范围**：虚拟机网卡不在配置的 `VmSwitchName` 上时，仓库专用的网络配置、客户机静态 IP/默认路由/DNS 配置、Muse 防火墙和客户机 GPU 驱动交付检查标记为 `SKIP`，并在 Message/Evidence 中保留实际只读观测值；不再把这些非仓库部署差异报成 `FAIL`。通用 RDP/NLA、自动登录、Tailscale 和稳定性检查继续执行。

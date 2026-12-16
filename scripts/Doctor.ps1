@@ -213,7 +213,12 @@ function Get-MuseDoctorReport {
     $vm = $null
     $vmOnRepoSwitch = $null
     $nonRepoVm = $false
+    $managedNetwork = $false
+    $managedBasis = "未找到虚拟机 $VmName，按非仓库托管网络处理。"
     $vmSwitchNames = @()
+    $vmGpuPartitionAdapters = @()
+    $vmGpuAdapterQueryOk = $false
+    $vmGpuAdapterQueryError = ''
     if ($hvReady) {
         try { $vm = Get-VM -Name $VmName -ErrorAction Stop } catch { $vm = $null }
     }
@@ -224,10 +229,23 @@ function Get-MuseDoctorReport {
             $vmAdapters = @(Get-VMNetworkAdapter -VMName $VmName -ErrorAction Stop)
             $vmSwitchNames = @($vmAdapters | ForEach-Object { [string]$_.SwitchName } | Where-Object { $_ } | Select-Object -Unique)
             $vmOnRepoSwitch = [bool]($vmAdapters | Where-Object { [string]$_.SwitchName -eq [string]$Config.VmSwitchName })
+            $managedNetwork = [bool]$vmOnRepoSwitch
+            $vmSwitchDisplay = if ($vmSwitchNames.Count) { $vmSwitchNames -join ', ' } else { '（未连接）' }
+            $managedBasis = "虚拟机网卡交换机=$vmSwitchDisplay；配置 VmSwitchName=$([string]$Config.VmSwitchName)；匹配=$($vmOnRepoSwitch.ToString().ToLowerInvariant())。"
         } catch {
             $vmOnRepoSwitch = $null
+            $managedNetwork = $null
+            $managedBasis = "无法读取虚拟机网卡交换机：$($_.Exception.Message)"
         }
         $nonRepoVm = ($vmOnRepoSwitch -eq $false)
+        try {
+            $vmGpuPartitionAdapters = @(Get-VMGpuPartitionAdapter -VMName $VmName -ErrorAction Stop)
+            $vmGpuAdapterQueryOk = $true
+        } catch {
+            $vmGpuPartitionAdapters = @()
+            $vmGpuAdapterQueryOk = $false
+            $vmGpuAdapterQueryError = $_.Exception.Message
+        }
         $vmState = $vm.State.ToString()
         $vmStatus = 'OK'
         if ($vmState -notin @('Running', 'Off')) { $vmStatus = 'WARN' }
@@ -258,11 +276,12 @@ function Get-MuseDoctorReport {
             & $add 'Host' 'GpuPartitionQuota' 'SKIP' '配置 GpuPercent=0，不检查 GPU 分区。' @{ GpuPercent = 0 }
         } else {
             try {
+                if (-not $vmGpuAdapterQueryOk) { throw "读取 GPU 分区适配器失败：$vmGpuAdapterQueryError" }
                 $partitionable = Get-MuseNvidiaPartitionableGpu
                 $quota = Get-MuseGpuQuota -PartitionableGpu $partitionable -GpuPercent ([int]$Config.GpuPercent)
-                $adapter = @(Get-VMGpuPartitionAdapter -VMName $VmName -ErrorAction Stop) | Select-Object -First 1
+                $adapter = $vmGpuPartitionAdapters | Select-Object -First 1
                 if (-not $adapter) {
-                    & $add 'Host' 'GpuPartitionQuota' 'FAIL' '未找到 GPU 分区适配器。' @{ GpuPercent = [int]$Config.GpuPercent }
+                    & $add 'Host' 'GpuPartitionQuota' 'FAIL' '未找到 GPU 分区适配器。' @{ GpuPercent = [int]$Config.GpuPercent; PartitionAdapterCount = [int]$vmGpuPartitionAdapters.Count }
                 } else {
                     $mismatches = @()
                     foreach ($resource in @('VRAM', 'Encode', 'Decode', 'Compute')) {
@@ -309,7 +328,7 @@ function Get-MuseDoctorReport {
             $vmSwitchDisplay = if ($vmSwitchNames.Count) { $vmSwitchNames -join ', ' } else { '（未连接或无法读取）' }
             $netConfiguredMessage = "非本仓库托管网络：虚拟机网卡连接到 $vmSwitchDisplay，不是配置的仓库交换机 $([string]$Config.VmSwitchName)；跳过仓库专用网络配置检查（只读观测：Switch=$([bool]$switch)，Nat=$([bool]$nat)，HostAddress=$([bool]$hostAddress)）。"
         }
-        & $add 'Host' 'NetworkConfiguration' $netConfiguredStatus $netConfiguredMessage @{ VmSwitchName = [string]$Config.VmSwitchName; VmSwitchNames = @($vmSwitchNames); RepoManagedNetwork = if ($null -eq $vmOnRepoSwitch) { 'Unknown' } else { [bool]$vmOnRepoSwitch }; SwitchType = if ($switch) { $switch.SwitchType.ToString() } else { '' }; NatName = [string]$Config.NatName; NatPrefix = if ($nat) { [string]$nat.InternalIPInterfaceAddressPrefix } else { '' }; ExpectedNatPrefix = [string]$NetworkPlan.NatPrefix; HostAddress = [string]$NetworkPlan.HostAddress; HostAddressExists = [bool]$hostAddress }
+        & $add 'Host' 'NetworkConfiguration' $netConfiguredStatus $netConfiguredMessage @{ VmSwitchName = [string]$Config.VmSwitchName; VmSwitchNames = @($vmSwitchNames); RepoManagedNetwork = $managedNetwork; SwitchType = if ($switch) { $switch.SwitchType.ToString() } else { '' }; NatName = [string]$Config.NatName; NatPrefix = if ($nat) { [string]$nat.InternalIPInterfaceAddressPrefix } else { '' }; ExpectedNatPrefix = [string]$NetworkPlan.NatPrefix; HostAddress = [string]$NetworkPlan.HostAddress; HostAddressExists = [bool]$hostAddress }
     } catch {
         & $add 'Host' 'NetworkConfiguration' 'FAIL' "网络配置只读检查失败：$($_.Exception.Message)" @{ Error = $_.Exception.Message }
     }
@@ -400,7 +419,7 @@ function Get-MuseDoctorReport {
                 $staticStatus = 'SKIP'
                 $staticMessage = "非本仓库托管网络，跳过仓库静态 IP 检查；实际主网卡=$mainAlias，地址=$staticActual，DHCP=$(if ($mainDhcp) { [string]$mainDhcp.Dhcp } else { '' })。"
             }
-            & $add 'Guest' 'StaticIP' $staticStatus $staticMessage @{ MainAdapterAlias = $mainAlias; ExpectedAddress = [string]$NetworkPlan.GuestAddress; ExpectedPrefixLength = [int]$NetworkPlan.PrefixLength; IpAddresses = @($mainIps); Dhcp = if ($mainDhcp) { [string]$mainDhcp.Dhcp } else { '' }; RepoManagedNetwork = (-not $nonRepoVm) }
+            & $add 'Guest' 'StaticIP' $staticStatus $staticMessage @{ MainAdapterAlias = $mainAlias; ExpectedAddress = [string]$NetworkPlan.GuestAddress; ExpectedPrefixLength = [int]$NetworkPlan.PrefixLength; IpAddresses = @($mainIps); Dhcp = if ($mainDhcp) { [string]$mainDhcp.Dhcp } else { '' }; RepoManagedNetwork = $managedNetwork }
 
             $defaultRoute = @($snap.Routes | Where-Object { $_.InterfaceAlias -eq $mainAlias -and $_.NextHop -eq [string]$NetworkPlan.HostAddress }) | Select-Object -First 1
             $routeStatus = 'OK'; if (-not $defaultRoute) { $routeStatus = 'FAIL' }
@@ -409,7 +428,7 @@ function Get-MuseDoctorReport {
                 $routeStatus = 'SKIP'
                 $routeMessage = "非本仓库托管网络，跳过仓库默认路由检查；实际默认路由=$((@($snap.Routes | ForEach-Object { "$($_.InterfaceAlias)->$($_.NextHop)" })) -join ', ')。"
             }
-            & $add 'Guest' 'DefaultRoute' $routeStatus $routeMessage @{ Routes = @($snap.Routes); ExpectedNextHop = [string]$NetworkPlan.HostAddress; MainAdapterAlias = $mainAlias; RepoManagedNetwork = (-not $nonRepoVm) }
+            & $add 'Guest' 'DefaultRoute' $routeStatus $routeMessage @{ Routes = @($snap.Routes); ExpectedNextHop = [string]$NetworkPlan.HostAddress; MainAdapterAlias = $mainAlias; RepoManagedNetwork = $managedNetwork }
 
             $dnsEntry = $snap.DnsEntries | Where-Object { $_.InterfaceAlias -eq $mainAlias } | Select-Object -First 1
             $actualDns = if ($dnsEntry) { @($dnsEntry.ServerAddresses | ForEach-Object { [string]$_ }) } else { @() }
@@ -421,7 +440,7 @@ function Get-MuseDoctorReport {
                 $dnsStatus = 'SKIP'
                 $dnsMessage = "非本仓库托管网络，跳过仓库 DNS 配置检查；实际主网卡 DNS=$($actualDns -join ', ')。"
             }
-            & $add 'Guest' 'DnsConfigured' $dnsStatus $dnsMessage @{ MainAdapterAlias = $mainAlias; Expected = $expectedDns; Actual = $actualDns; RepoManagedNetwork = (-not $nonRepoVm) }
+            & $add 'Guest' 'DnsConfigured' $dnsStatus $dnsMessage @{ MainAdapterAlias = $mainAlias; Expected = $expectedDns; Actual = $actualDns; RepoManagedNetwork = $managedNetwork }
 
             $resolveStatus = 'OK'; if (-not [bool]$snap.ResolveOk) { $resolveStatus = 'FAIL' }
             & $add 'Guest' 'DnsResolution' $resolveStatus $(if ($snap.ResolveOk) { "Resolve-DnsName 解析成功：$($snap.ResolveAddress)" } else { "Resolve-DnsName 解析失败：$($snap.ResolveError)" }) @{ ResolveOk = [bool]$snap.ResolveOk; Address = [string]$snap.ResolveAddress; Error = [string]$snap.ResolveError }
@@ -467,7 +486,7 @@ function Get-MuseDoctorReport {
                 $firewallStatus = 'SKIP'
                 $firewallMessage = "非本仓库托管网络，跳过仓库防火墙规则检查（只读观测：RDP期望=$rdpMatch，ICMP期望=$icmpMatch，旧规则数=$($oldRules.Count)）。"
             }
-            & $add 'Guest' 'FirewallRules' $firewallStatus $firewallMessage @{ ExpectedRuleNames = $expectedRuleNames; Rules = @($snap.FirewallRules); LegacyRuleCount = $oldRules.Count; RdpMatch = $rdpMatch; IcmpMatch = $icmpMatch; RepoManagedNetwork = (-not $nonRepoVm) }
+            & $add 'Guest' 'FirewallRules' $firewallStatus $firewallMessage @{ ExpectedRuleNames = $expectedRuleNames; Rules = @($snap.FirewallRules); LegacyRuleCount = $oldRules.Count; RdpMatch = $rdpMatch; IcmpMatch = $icmpMatch; RepoManagedNetwork = $managedNetwork }
 
             $expectedAutoLogon = ($effectiveMode -eq 'Blank' -and [bool]$Config.EnableAutoLogon)
             $autoLogonActual = [string](Get-MusePropertyValue $snap 'AutoAdminLogon' '')
@@ -482,34 +501,44 @@ function Get-MuseDoctorReport {
             if ([int]$Config.GpuPercent -eq 0) {
                 & $add 'Guest' 'GpuDevice' 'SKIP' '配置 GpuPercent=0，不检查客户机 GPU。' @{ GpuPercent = 0 }
             } else {
+                $gpuSkipNoAdapter = ($vmGpuAdapterQueryOk -and $vmGpuPartitionAdapters.Count -eq 0)
+                $gpuAdapterEvidence = @{ GpuPartitionAdapterCount = [int]$vmGpuPartitionAdapters.Count; GpuPartitionAdapterQueryOk = [bool]$vmGpuAdapterQueryOk; GpuPartitionAdapterQueryError = [string]$vmGpuAdapterQueryError }
+                $gpuSkipSuffix = if ($gpuSkipNoAdapter) { '虚拟机没有 GPU 分区适配器（Get-VMGpuPartitionAdapter 返回 0 项），跳过客户机 GPU 驱动检查。' } else { '' }
+
                 $deviceStatus = 'OK'; if (-not [bool]$gpuHealth.DeviceHealthy) { $deviceStatus = 'FAIL' }
                 $deviceMessage = "NVIDIA 设备=$($gpuState.DeviceFriendlyName)，Status=$($gpuState.DeviceStatus)，ProblemCode=$($gpuState.DeviceProblem)。"
-                if ($nonRepoVm) {
+                if ($gpuSkipNoAdapter) {
                     $deviceStatus = 'SKIP'
-                    $deviceMessage = "非本仓库托管网络，跳过客户机 GPU 驱动交付检查（只读观测：设备=$($gpuState.DeviceFriendlyName)，Status=$($gpuState.DeviceStatus)，ProblemCode=$($gpuState.DeviceProblem)；说明客户机当前未安装完整 NVIDIA 驱动，不是 Doctor 误报）。"
+                    $deviceMessage = "$gpuSkipSuffix（只读观测：设备=$($gpuState.DeviceFriendlyName)，Status=$($gpuState.DeviceStatus)，ProblemCode=$($gpuState.DeviceProblem)）。"
                 }
-                & $add 'Guest' 'GpuDevice' $deviceStatus $deviceMessage @{ DeviceFriendlyName = $gpuState.DeviceFriendlyName; DeviceStatus = $gpuState.DeviceStatus; DeviceProblem = $gpuState.DeviceProblem; DeviceHealthy = [bool]$gpuHealth.DeviceHealthy; RepoManagedNetwork = (-not $nonRepoVm) }
+                $deviceEvidence = @{ DeviceFriendlyName = $gpuState.DeviceFriendlyName; DeviceStatus = $gpuState.DeviceStatus; DeviceProblem = $gpuState.DeviceProblem; DeviceHealthy = [bool]$gpuHealth.DeviceHealthy }
+                foreach ($key in $gpuAdapterEvidence.Keys) { $deviceEvidence[$key] = $gpuAdapterEvidence[$key] }
+                & $add 'Guest' 'GpuDevice' $deviceStatus $deviceMessage $deviceEvidence
 
                 $nvStatus = 'FAIL'
                 if ($gpuState.ServiceExists -and $gpuState.ServiceState -eq 'Running') {
                     $nvStatus = 'OK'; if ($gpuState.ServiceStartMode -ne 'Auto') { $nvStatus = 'WARN' }
                 }
                 $nvMessage = "nvlddmkm 存在=$($gpuState.ServiceExists)，State=$($gpuState.ServiceState)，StartMode=$($gpuState.ServiceStartMode)。"
-                if ($nonRepoVm) {
+                if ($gpuSkipNoAdapter) {
                     $nvStatus = 'SKIP'
-                    $nvMessage = "非本仓库托管网络，跳过客户机 GPU 驱动交付检查；只读观测：nvlddmkm 存在=$($gpuState.ServiceExists)，State=$($gpuState.ServiceState)。"
+                    $nvMessage = "$gpuSkipSuffix（只读观测：nvlddmkm 存在=$($gpuState.ServiceExists)，State=$($gpuState.ServiceState)）。"
                 }
-                & $add 'Guest' 'Nvlddmkm' $nvStatus $nvMessage @{ ServiceExists = [bool]$gpuState.ServiceExists; ServiceState = $gpuState.ServiceState; ServiceStartMode = $gpuState.ServiceStartMode; ServicePath = $gpuState.ServicePath; RepoManagedNetwork = (-not $nonRepoVm) }
+                $nvEvidence = @{ ServiceExists = [bool]$gpuState.ServiceExists; ServiceState = $gpuState.ServiceState; ServiceStartMode = $gpuState.ServiceStartMode; ServicePath = $gpuState.ServicePath }
+                foreach ($key in $gpuAdapterEvidence.Keys) { $nvEvidence[$key] = $gpuAdapterEvidence[$key] }
+                & $add 'Guest' 'Nvlddmkm' $nvStatus $nvMessage $nvEvidence
 
                 $smiStatus = 'FAIL'; if ($gpuState.NvidiaSmiExists -and $gpuState.NvidiaSmiExitCode -eq 0) { $smiStatus = 'OK' }
                 $smiFirstLine = ''
                 if ($gpuState.NvidiaSmiOutput) { $smiFirstLine = ([string]$gpuState.NvidiaSmiOutput -split "`r?`n")[0] }
                 $smiMessage = "nvidia-smi 存在=$($gpuState.NvidiaSmiExists)，退出码=$($gpuState.NvidiaSmiExitCode)。"
-                if ($nonRepoVm) {
+                if ($gpuSkipNoAdapter) {
                     $smiStatus = 'SKIP'
-                    $smiMessage = "非本仓库托管网络，跳过客户机 GPU 驱动交付检查；只读观测：nvidia-smi 存在=$($gpuState.NvidiaSmiExists)，退出码=$($gpuState.NvidiaSmiExitCode)。"
+                    $smiMessage = "$gpuSkipSuffix（只读观测：nvidia-smi 存在=$($gpuState.NvidiaSmiExists)，退出码=$($gpuState.NvidiaSmiExitCode)）。"
                 }
-                & $add 'Guest' 'NvidiaSmi' $smiStatus $smiMessage @{ NvidiaSmiExists = [bool]$gpuState.NvidiaSmiExists; ExitCode = $gpuState.NvidiaSmiExitCode; OutputFirstLine = $smiFirstLine; RepoManagedNetwork = (-not $nonRepoVm) }
+                $smiEvidence = @{ NvidiaSmiExists = [bool]$gpuState.NvidiaSmiExists; ExitCode = $gpuState.NvidiaSmiExitCode; OutputFirstLine = $smiFirstLine }
+                foreach ($key in $gpuAdapterEvidence.Keys) { $smiEvidence[$key] = $gpuAdapterEvidence[$key] }
+                & $add 'Guest' 'NvidiaSmi' $smiStatus $smiMessage $smiEvidence
             }
 
             $tsServiceStatus = 'FAIL'; if ($snap.TailscaleServiceExists -and $snap.TailscaleServiceStatus -eq 'Running') { $tsServiceStatus = 'OK' }
@@ -568,6 +597,8 @@ function Get-MuseDoctorReport {
         Success = $true
         Stage = 'Doctor'
         VmName = $VmName
+        Managed = $managedNetwork
+        ManagedBasis = $managedBasis
         GeneratedAt = (Get-Date).ToString('s')
         ReportPath = $ReportPath
         TailscaleMaskedByDefault = $true
