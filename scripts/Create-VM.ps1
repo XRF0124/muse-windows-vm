@@ -91,18 +91,9 @@ function Test-WindowsIso {
 
 function New-PrivateNetwork {
     param([object]$NetworkPlan)
+    $null = Assert-MuseNetworkConflictFree -NetworkPlan $NetworkPlan -VmSwitchName $VmSwitchName -NatName $NatName
     $switch = Get-VMSwitch -Name $VmSwitchName -ErrorAction SilentlyContinue
-    if ($switch -and $switch.SwitchType -ne 'Internal') {
-        throw "虚拟交换机 $VmSwitchName 已存在但不是 Internal，停止以免改动现有网络。"
-    }
     $nat = Get-NetNat -Name $NatName -ErrorAction SilentlyContinue
-    if ($nat -and $nat.InternalIPInterfaceAddressPrefix -ne $NetworkPlan.NatPrefix) {
-        throw "NAT $NatName 已使用 $($nat.InternalIPInterfaceAddressPrefix)，与本次配置 $($NetworkPlan.NatPrefix) 不一致。已停止，未修改现有 NAT；请复用现有网段，或换一个不冲突的 NAT 名称和网段。"
-    }
-    if (-not $nat) {
-        $conflict = Get-NetNat -ErrorAction SilentlyContinue | Where-Object { $_.InternalIPInterfaceAddressPrefix -eq $NetworkPlan.NatPrefix }
-        if ($conflict) { throw "NAT 网段 $($NetworkPlan.NatPrefix) 已被其他 NetNat 使用，请修改 NatPrefix。" }
-    }
 
     if (-not $switch) {
         $switch = New-VMSwitch -Name $VmSwitchName -SwitchType Internal -ErrorAction Stop
@@ -305,6 +296,7 @@ try {
     if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { throw 'Hyper-V PowerShell 模块不可用。请先运行 install.ps1 启用 Hyper-V。' }
     if (-not $GuestDnsServers -or $GuestDnsServers.Count -eq 0) { $GuestDnsServers = @('1.1.1.1', '8.8.8.8') }
     $networkPlan = Get-MuseNetworkPlan -NatPrefix $NatPrefix -HostNatAddress $HostNatAddress -GuestIpAddress $GuestIpAddress -DnsServers $GuestDnsServers
+    $networkPreflight = Assert-MuseNetworkConflictFree -NetworkPlan $networkPlan -VmSwitchName $VmSwitchName -NatName $NatName
 
     $hardware = Test-HardwareRoute
     $hostMemoryGB = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
@@ -343,6 +335,7 @@ try {
             NatPrefix = $networkPlan.NatPrefix
             HostNatAddress = $networkPlan.HostAddress
             GuestIpAddress = $networkPlan.GuestAddress
+            NetworkPreflight = $networkPreflight
             AvailableMemoryBytes = if ($memoryPreflight) { $memoryPreflight.AvailableBytes } else { $null }
         } | ConvertTo-Json -Compress
         exit 0

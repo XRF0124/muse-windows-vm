@@ -249,3 +249,138 @@ function Copy-MuseDirectoryToGuestWithHash {
     }
     throw "驱动目录传入虚拟机在 $MaxAttempts 次尝试后仍未通过逐文件长度和 SHA256 校验：$lastError。"
 }
+
+function Convert-MuseIPv4AddressToUInt32 {
+    param([Parameter(Mandatory = $true)][string]$Address)
+    $parsed = $null
+    if (-not [Net.IPAddress]::TryParse($Address, [ref]$parsed) -or $parsed.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) {
+        throw "无效 IPv4 地址：$Address"
+    }
+    $bytes = $parsed.GetAddressBytes()
+    return [uint32]([uint64]$bytes[0] * 16777216 + [uint64]$bytes[1] * 65536 + [uint64]$bytes[2] * 256 + [uint64]$bytes[3])
+}
+
+function Get-MuseIPv4PrefixMask {
+    param([Parameter(Mandatory = $true)][int]$PrefixLength)
+    if ($PrefixLength -lt 0 -or $PrefixLength -gt 32) { throw "无效 IPv4 前缀长度：$PrefixLength" }
+    if ($PrefixLength -eq 0) { return [uint32]0 }
+    $mask = [uint64]4294967296 - [uint64][Math]::Pow(2, 32 - $PrefixLength)
+    return [uint32]$mask
+}
+
+function Test-MuseIPv4CidrOverlap {
+    param([Parameter(Mandatory = $true)][string]$NetworkA, [Parameter(Mandatory = $true)][int]$PrefixLengthA,
+        [Parameter(Mandatory = $true)][string]$NetworkB, [Parameter(Mandatory = $true)][int]$PrefixLengthB)
+    $a = [uint64](Convert-MuseIPv4AddressToUInt32 -Address $NetworkA)
+    $b = [uint64](Convert-MuseIPv4AddressToUInt32 -Address $NetworkB)
+    $maskA = [uint64](Get-MuseIPv4PrefixMask -PrefixLength $PrefixLengthA)
+    $maskB = [uint64](Get-MuseIPv4PrefixMask -PrefixLength $PrefixLengthB)
+    $startA = $a -band $maskA
+    $endA = $startA + ([uint64][uint32]::MaxValue - $maskA)
+    $startB = $b -band $maskB
+    $endB = $startB + ([uint64][uint32]::MaxValue - $maskB)
+    return ($startA -le $endB -and $startB -le $endA)
+}
+
+function Get-MuseNetworkConflictReport {
+    param([Parameter(Mandatory = $true)][object]$NetworkPlan, [Parameter(Mandatory = $true)][string]$VmSwitchName,
+        [Parameter(Mandatory = $true)][string]$NatName, [object[]]$HostAddresses, [object[]]$NatEntries, [object]$Switch)
+    $natPrefix = [string](Get-MusePropertyValue $NetworkPlan 'NatPrefix' '')
+    if ($natPrefix -notmatch '^((?:[0-9]{1,3}\.){3}[0-9]{1,3})/([0-9]{1,2})$') {
+        throw "网络规划中的 NatPrefix 无效：$natPrefix"
+    }
+    $natNetwork = $Matches[1]
+    $natPrefixLength = [int]$Matches[2]
+    $hostNatAddress = [string](Get-MusePropertyValue $NetworkPlan 'HostAddress' '')
+    $conflicts = New-Object System.Collections.Generic.List[string]
+    $hostNicOverlaps = New-Object System.Collections.Generic.List[object]
+    $netNatOverlaps = New-Object System.Collections.Generic.List[object]
+
+    if (-not $PSBoundParameters.ContainsKey('Switch')) {
+        $switchValue = Get-VMSwitch -Name $VmSwitchName -ErrorAction SilentlyContinue
+    } else {
+        $switchValue = $Switch
+    }
+    if ($switchValue -and [string]$switchValue.SwitchType -ne 'Internal') {
+        $conflicts.Add("虚拟交换机 $VmSwitchName 已存在且类型为 $($switchValue.SwitchType)，不是 Internal。")
+    }
+
+    if (-not $PSBoundParameters.ContainsKey('NatEntries')) {
+        $natValues = @(Get-NetNat -ErrorAction SilentlyContinue)
+    } else {
+        $natValues = @($NatEntries)
+    }
+    foreach ($natEntry in $natValues) {
+        $entryName = [string](Get-MusePropertyValue $natEntry 'Name' '')
+        $entryPrefix = [string](Get-MusePropertyValue $natEntry 'InternalIPInterfaceAddressPrefix' '')
+        if (-not $entryPrefix) { continue }
+        foreach ($onePrefix in @($entryPrefix -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            if ($onePrefix -notmatch '^((?:[0-9]{1,3}\.){3}[0-9]{1,3})/([0-9]{1,2})$') { continue }
+            $entryNetwork = $Matches[1]
+            $entryPrefixLength = [int]$Matches[2]
+            if ($entryName -eq $NatName) {
+                if ($onePrefix -ne $natPrefix) {
+                    $item = [pscustomobject]@{ Name = $entryName; Prefix = $onePrefix }
+                    $netNatOverlaps.Add($item)
+                    $conflicts.Add("NAT $NatName 已使用 $onePrefix，与本次配置 $natPrefix 不一致。")
+                }
+                continue
+            }
+            if (Test-MuseIPv4CidrOverlap -NetworkA $natNetwork -PrefixLengthA $natPrefixLength -NetworkB $entryNetwork -PrefixLengthB $entryPrefixLength) {
+                $item = [pscustomobject]@{ Name = $entryName; Prefix = $onePrefix }
+                $netNatOverlaps.Add($item)
+                $conflicts.Add("NAT $entryName 的网段 $onePrefix 与本次 NAT 网段 $natPrefix 重叠。")
+            }
+        }
+    }
+
+    if (-not $PSBoundParameters.ContainsKey('HostAddresses')) {
+        $addressValues = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop)
+    } else {
+        $addressValues = @($HostAddresses)
+    }
+    $ownAlias = "vEthernet ($VmSwitchName)"
+    $excludedOwn = $false
+    foreach ($addressEntry in $addressValues) {
+        $ip = [string](Get-MusePropertyValue $addressEntry 'IPAddress' '')
+        $alias = [string](Get-MusePropertyValue $addressEntry 'InterfaceAlias' '')
+        $prefixLengthValue = Get-MusePropertyValue $addressEntry 'PrefixLength' $null
+        if (-not $ip -or $ip -like '127.*' -or $null -eq $prefixLengthValue) { continue }
+        $addressPrefixLength = [int]$prefixLengthValue
+        if ($alias -eq $ownAlias -and $ip -eq $hostNatAddress -and $addressPrefixLength -eq $natPrefixLength) {
+            $excludedOwn = $true
+            continue
+        }
+        if (Test-MuseIPv4CidrOverlap -NetworkA $natNetwork -PrefixLengthA $natPrefixLength -NetworkB $ip -PrefixLengthB $addressPrefixLength) {
+            $item = [pscustomobject]@{ InterfaceAlias = $alias; IPAddress = $ip; PrefixLength = $addressPrefixLength }
+            $hostNicOverlaps.Add($item)
+            $conflicts.Add("主机网卡 $alias ($ip/$addressPrefixLength) 与本次 NAT 网段 $natPrefix 重叠。")
+        }
+    }
+
+    $uniqueConflicts = @()
+    if ($conflicts.Count -gt 0) { $uniqueConflicts = @($conflicts.ToArray() | Select-Object -Unique) }
+    $switchType = ''
+    if ($switchValue) { $switchType = [string]$switchValue.SwitchType }
+    return [pscustomobject]@{
+        Ok = ($uniqueConflicts.Count -eq 0)
+        Conflicts = $uniqueConflicts
+        SwitchExists = [bool]$switchValue
+        SwitchType = $switchType
+        NatName = $NatName
+        NatPrefix = $natPrefix
+        NetNatOverlaps = @($netNatOverlaps.ToArray())
+        HostNicOverlaps = @($hostNicOverlaps.ToArray())
+        OwnInterfaceExcluded = $excludedOwn
+    }
+}
+
+function Assert-MuseNetworkConflictFree {
+    param([Parameter(Mandatory = $true)][object]$NetworkPlan, [Parameter(Mandatory = $true)][string]$VmSwitchName,
+        [Parameter(Mandatory = $true)][string]$NatName)
+    $report = Get-MuseNetworkConflictReport -NetworkPlan $NetworkPlan -VmSwitchName $VmSwitchName -NatName $NatName
+    if (-not $report.Ok) {
+        throw ("网络预检失败，未修改交换机、NAT 或主机地址：`r`n- " + ($report.Conflicts -join "`r`n- "))
+    }
+    return $report
+}
