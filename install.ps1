@@ -186,7 +186,8 @@ function Set-MuseGuestNetworkAndIdentity {
             Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses @($Network.DnsServers) -ErrorAction Stop
             Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private -ErrorAction SilentlyContinue
 
-            Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+            $rdpDenyKey = 'HKLM:\System\CurrentControlSet\Control\Terminal Server'
+            New-ItemProperty -Path $rdpDenyKey -Name fDenyTSConnections -PropertyType DWord -Value 0 -Force | Out-Null
             $isBlankPassword = [string]::IsNullOrEmpty([string]$Password)
             if ($isBlankPassword) {
                 # Blank 模式按使用者要求保留空密码；net user 对本地账户设置真正空密码，
@@ -206,15 +207,30 @@ function Set-MuseGuestNetworkAndIdentity {
                 Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value '0'
                 Remove-ItemProperty -Path $winlogon -Name DefaultPassword -ErrorAction SilentlyContinue
             }
-            Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -Value $(if ($isBlankPassword) { 0 } else { 1 })
-            Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1
+            $limitBlank = if ($isBlankPassword) { 0 } else { 1 }
+            New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name LimitBlankPasswordUse -PropertyType DWord -Value $limitBlank -Force | Out-Null
+            $userAuthentication = if ($isBlankPassword) { 0 } else { 1 }
+            $rdpTcpKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
+            New-ItemProperty -Path $rdpTcpKey -Name UserAuthentication -PropertyType DWord -Value $userAuthentication -Force | Out-Null
+            $actualUserAuthentication = [int](Get-ItemProperty -Path $rdpTcpKey -Name UserAuthentication -ErrorAction Stop).UserAuthentication
+            if ($actualUserAuthentication -ne $userAuthentication) {
+                throw "NLA 回读不一致：期望 UserAuthentication=$userAuthentication，实际 $actualUserAuthentication。"
+            }
 
             foreach ($ruleName in @('Muse RDP private networks', 'Muse ICMP private networks')) {
                 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
             }
             New-NetFirewallRule -DisplayName 'Muse RDP private networks' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389 -RemoteAddress @($Network.HostAddress, '100.64.0.0/10') -Profile Any | Out-Null
             New-NetFirewallRule -DisplayName 'Muse ICMP private networks' -Direction Inbound -Action Allow -Protocol ICMPv4 -RemoteAddress @($Network.HostAddress, '100.64.0.0/10') -Profile Any | Out-Null
-            [pscustomobject]@{ Interface = $adapter.Name; Address = $Network.GuestAddress; RdpEnabled = $true; PasswordConfigured = (-not $isBlankPassword); BlankPassword = $isBlankPassword }
+            [pscustomobject]@{
+                Interface = $adapter.Name
+                Address = $Network.GuestAddress
+                RdpEnabled = $true
+                PasswordConfigured = (-not $isBlankPassword)
+                BlankPassword = $isBlankPassword
+                UserAuthentication = $actualUserAuthentication
+                LimitBlankPasswordUse = $limitBlank
+            }
         } -ArgumentList $Plan, $UserName, $plainPassword, $EnableAutomaticLogon -ErrorAction Stop
     } finally {
         $plainPassword = $null
