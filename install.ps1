@@ -162,11 +162,11 @@ function Wait-MuseGuestSession {
 }
 
 function Set-MuseGuestNetworkAndIdentity {
-    param($Session, $Plan, [string]$UserName, [securestring]$NewPassword, [bool]$EnableAutomaticLogon)
-    $plainPassword = Convert-MuseSecureString -Secure $NewPassword
+    param($Session, $Plan, [string]$UserName, [securestring]$NewPassword, [bool]$EnableAutomaticLogon, [switch]$PreservePassword)
+    $plainPassword = if ($null -ne $NewPassword) { Convert-MuseSecureString -Secure $NewPassword } else { $null }
     try {
         Invoke-Command -Session $Session -ScriptBlock {
-            param($Network, $Name, $Password, $AutoLogon)
+            param($Network, $Name, $Password, $AutoLogon, $KeepPassword)
             $ErrorActionPreference = 'Stop'
             $adapter = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and -not $_.Virtual } | Select-Object -First 1
             if (-not $adapter) { $adapter = Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1 }
@@ -188,18 +188,20 @@ function Set-MuseGuestNetworkAndIdentity {
 
             $rdpDenyKey = 'HKLM:\System\CurrentControlSet\Control\Terminal Server'
             New-ItemProperty -Path $rdpDenyKey -Name fDenyTSConnections -PropertyType DWord -Value 0 -Force | Out-Null
-            $isBlankPassword = [string]::IsNullOrEmpty([string]$Password)
-            if ($isBlankPassword) {
-                # Blank 模式按使用者要求保留空密码；net user 对本地账户设置真正空密码，
-                # 再放开 LimitBlankPasswordUse 以便 RDP / PowerShell Direct 可空密码登录。
-                $netOut = (& "$env:SystemRoot\System32\net.exe" user $Name '""' 2>&1 | Out-String).Trim()
-                if ($LASTEXITCODE -ne 0) { throw "设置空密码失败（net user 退出代码 $LASTEXITCODE）：$netOut" }
-            } else {
-                $secure = ConvertTo-SecureString $Password -AsPlainText -Force
-                Set-LocalUser -Name $Name -Password $secure -ErrorAction Stop
+            $isBlankPassword = (-not $KeepPassword) -and [string]::IsNullOrEmpty([string]$Password)
+            if (-not $KeepPassword) {
+                if ($isBlankPassword) {
+                    # Blank 模式按使用者要求保留空密码；net user 对本地账户设置真正空密码，
+                    # 再放开 LimitBlankPasswordUse 以便 RDP / PowerShell Direct 可空密码登录。
+                    $netOut = (& "$env:SystemRoot\System32\net.exe" user $Name '""' 2>&1 | Out-String).Trim()
+                    if ($LASTEXITCODE -ne 0) { throw "设置空密码失败（net user 退出代码 $LASTEXITCODE）：$netOut" }
+                } else {
+                    $secure = ConvertTo-SecureString $Password -AsPlainText -Force
+                    Set-LocalUser -Name $Name -Password $secure -ErrorAction Stop
+                }
             }
             $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
-            if ($AutoLogon) {
+            if ($AutoLogon -and -not $KeepPassword) {
                 Set-ItemProperty -Path $winlogon -Name AutoAdminLogon -Value '1'
                 Set-ItemProperty -Path $winlogon -Name DefaultUserName -Value $Name
                 Set-ItemProperty -Path $winlogon -Name DefaultPassword -Value ([string]$Password)
@@ -229,10 +231,11 @@ function Set-MuseGuestNetworkAndIdentity {
                 RdpEnabled = $true
                 PasswordConfigured = (-not $isBlankPassword)
                 BlankPassword = $isBlankPassword
+                PasswordPreserved = [bool]$KeepPassword
                 UserAuthentication = $actualUserAuthentication
                 LimitBlankPasswordUse = $limitBlank
             }
-        } -ArgumentList $Plan, $UserName, $plainPassword, $EnableAutomaticLogon -ErrorAction Stop
+        } -ArgumentList $Plan, $UserName, $plainPassword, $EnableAutomaticLogon, [bool]$PreservePassword -ErrorAction Stop
     } finally {
         $plainPassword = $null
     }
@@ -405,9 +408,21 @@ function New-MuseDeploymentReport {
     }
     $ip = if ($State.TailscaleIPv4) { [string]$State.TailscaleIPv4 } else { '<100.x.x.x>' }
     $repository = if ($State.RepositoryUrl) { [string]$State.RepositoryUrl } else { '<GitHub 仓库链接>' }
-    $passwordText = [string]$State.GuestPassword
-    $passwordDisplay = if ([string]::IsNullOrEmpty($passwordText)) { '（空密码，直接回车）' } else { $passwordText }
-    $passwordNote = if ([string]::IsNullOrEmpty($passwordText)) { '密码为空（登录时直接回车）' } else { '密码私聊单独给你' }
+    $mode = [string](Get-MusePropertyValue $State 'GuestAccountMode' '')
+    if (-not $mode) { $mode = [string](Get-MusePropertyValue $State 'PasswordMode' '') }
+    $isManual = ($mode -eq 'Manual')
+    $storedPassword = Get-MusePropertyValue $State 'GuestPassword' $null
+    $passwordText = if ($isManual -or $null -eq $storedPassword) { '' } else { [string]$storedPassword }
+    if ($isManual) {
+        $passwordDisplay = '密码由使用者自行保管（部署脚本未保存）'
+        $passwordNote = 'Windows 密码由使用者自行保管（需要时由使用者另行提供）'
+    } elseif ([string]::IsNullOrEmpty($passwordText)) {
+        $passwordDisplay = '（空密码，直接回车）'
+        $passwordNote = '密码为空（登录时直接回车）'
+    } else {
+        $passwordDisplay = $passwordText
+        $passwordNote = '密码私聊单独给你'
+    }
     $prompt = "我给你分了一台本地 Windows 虚拟机，仓库是 $repository，虚拟机 Tailscale 地址是 $ip，Windows 用户名是 $($State.GuestUserName)，$passwordNote，你先打开仓库读 docs/muse-setup.md，按手册把远程这一套一次配好：接 Tailscale 进同一个私有网络、远程桌面连进来截图实测能看屏幕点鼠标打字、配好新消息检测和断线自动重连，只操作这台虚拟机不碰我的主桌面，涉及登录扫码验证码付款停下来叫我，配完向我汇报结果。"
     $promptPath = Join-Path $Directory 'muse-connect-one-line.txt'
     $credentialPath = Join-Path $Directory 'muse-credentials.txt'
@@ -485,8 +500,13 @@ try {
         $linkVm = Get-VM -Name $VmName -ErrorAction Stop
         if ($linkVm.State -ne 'Running') { throw '虚拟机当前未运行，无法生成 Tailscale 登录链接。请先由你通过控制面板开机，再重新执行 TailscaleLink；本阶段不会替你开机。' }
         if (-not $existingState) { throw '没有找到本次部署的私人状态，不能编造登录链接。请先完成 Auto 或 Configure。' }
-        $linkPassword = if ($null -ne $existingState.GuestPassword) { [string]$existingState.GuestPassword } else { [string]$GuestPassword }
-        $linkCredential = New-MuseInitialGuestCredential -Mode $GuestAccountMode -UserName $GuestUserName -Password $linkPassword
+        $linkCredential = $GuestCredential
+        if (-not $linkCredential) {
+            if ($null -eq $existingState.GuestPassword) {
+                throw '当前没有可用的 Windows 凭据（Manual 模式不会把密码保存到 deployment-state.json）。请通过 -GuestCredential 传入本次 muse 账户凭据，再执行 TailscaleLink；不要写入配置文件或仓库。'
+            }
+            $linkCredential = New-MuseInitialGuestCredential -Mode $GuestAccountMode -UserName $GuestUserName -Password ([string]$existingState.GuestPassword)
+        }
         $linkSession = $null
         try {
             $linkSession = New-PSSession -VMName $VmName -Credential $linkCredential -ErrorAction Stop
@@ -536,9 +556,11 @@ try {
 
     if ($Stage -eq 'ResumeAfterTailscale') {
         if (-not $GuestCredential) {
-            if ($null -eq $existingState.GuestPassword) { throw '私人状态中缺少 Windows 凭据，无法通过 PowerShell Direct 回读 Tailscale。请从本次部署报告恢复，不要复用其他虚拟机凭据。' }
+            if ($null -eq $existingState.GuestPassword) { throw '当前没有可用的 Windows 凭据（Manual 模式不会把密码保存到 deployment-state.json）。请通过 -GuestCredential 传入本次 muse 账户凭据，再执行 ResumeAfterTailscale；不要复用其他虚拟机凭据。' }
             # Blank 模式密码为空字符串，不能用 ConvertTo-SecureString -String ''（Windows PowerShell 5.1 会拒绝）。
-            $GuestCredential = New-MuseInitialGuestCredential -Mode $GuestAccountMode -UserName $GuestUserName -Password ([string]$existingState.GuestPassword)
+            $resumeMode = [string](Get-MusePropertyValue $existingState 'GuestAccountMode' ([string]$GuestAccountMode))
+            $resumeUserName = [string](Get-MusePropertyValue $existingState 'GuestUserName' ([string]$GuestUserName))
+            $GuestCredential = New-MuseInitialGuestCredential -Mode $resumeMode -UserName $resumeUserName -Password ([string]$existingState.GuestPassword)
         }
         $resumeSession = $null
         try {
@@ -562,31 +584,36 @@ try {
     }
 
     if ($Stage -in @('Auto', 'Configure')) {
-        if (-not $GuestCredential -and $existingState -and $existingState.GuestPassword) {
-            $GuestCredential = New-Object PSCredential($GuestUserName, (ConvertTo-SecureString $existingState.GuestPassword -AsPlainText -Force))
+        if (-not $GuestCredential -and $existingState -and $null -ne $existingState.GuestPassword -and -not [string]::IsNullOrEmpty([string]$existingState.GuestPassword)) {
+            $stateUserName = [string](Get-MusePropertyValue $existingState 'GuestUserName' ([string]$GuestUserName))
+            $GuestCredential = New-Object PSCredential($stateUserName, (ConvertTo-SecureString ([string]$existingState.GuestPassword) -AsPlainText -Force))
         }
         if (-not $GuestCredential) {
             $GuestCredential = New-MuseInitialGuestCredential -Mode $GuestAccountMode -UserName $GuestUserName -Password $GuestPassword
         }
         $session = Wait-MuseGuestSession -VmName $VmName -Credential $GuestCredential -TimeoutMinutes $GuestInstallTimeoutMinutes
         try {
+            $preservePassword = ($GuestAccountMode -eq 'Manual')
             $desiredPassword = $null
-            if ($GuestAccountMode -eq 'Blank' -and [string]::IsNullOrEmpty($GuestPassword) -and (-not $existingState -or [string]::IsNullOrEmpty([string]$existingState.GuestPassword))) {
+            if ($preservePassword) {
+                # Manual 模式的 OOBE 密码由使用者自行保管；这里只校验凭据能连上，绝不重置密码，也不写入 state。
+                $desiredPassword = $null
+            } elseif ($GuestAccountMode -eq 'Blank' -and [string]::IsNullOrEmpty($GuestPassword) -and (-not $existingState -or [string]::IsNullOrEmpty([string]$existingState.GuestPassword))) {
                 # Blank 模式默认保持空密码（使用者明确要求，不想记随机强密码）。
                 # 需要强密码时改用 Manual，或在配置中显式填写 $GuestPassword。
                 $desiredPassword = New-Object System.Security.SecureString
-            } elseif ($existingState -and $existingState.GuestPassword) {
-                $desiredPassword = ConvertTo-SecureString $existingState.GuestPassword -AsPlainText -Force
+            } elseif ($existingState -and -not [string]::IsNullOrEmpty([string]$existingState.GuestPassword)) {
+                $desiredPassword = ConvertTo-SecureString ([string]$existingState.GuestPassword) -AsPlainText -Force
             } elseif ($GuestPassword) {
                 $desiredPassword = ConvertTo-SecureString $GuestPassword -AsPlainText -Force
             } else {
                 $desiredPassword = ConvertTo-SecureString (New-MusePassword) -AsPlainText -Force
             }
-            $guestNetwork = Set-MuseGuestNetworkAndIdentity -Session $session -Plan $networkPlan -UserName $GuestUserName -NewPassword $desiredPassword -EnableAutomaticLogon:$EnableAutoLogon
+            $guestNetwork = Set-MuseGuestNetworkAndIdentity -Session $session -Plan $networkPlan -UserName $GuestUserName -NewPassword $desiredPassword -EnableAutomaticLogon:$EnableAutoLogon -PreservePassword:$preservePassword
             $state = @{
                 VmName = $VmName
                 GuestUserName = $GuestUserName
-                GuestPassword = (Convert-MuseSecureString -Secure $desiredPassword)
+                GuestAccountMode = $GuestAccountMode
                 RepositoryUrl = $repositoryUrl
                 GuestNatAddress = $networkPlan.GuestAddress
                 TailscaleIPv4 = ''
@@ -596,6 +623,12 @@ try {
                 GpuDriverStatus = if (-not $gpuDetection) { 'NotRequested' } elseif ($gpuDetection.HostDriverCopySupported) { 'PendingCopy' } else { 'Blocked' }
                 GpuDriverBlockReason = if ($gpuDetection) { [string]$gpuDetection.Detection } else { '' }
                 UpdatedAt = (Get-Date).ToString('s')
+            }
+            if (-not $preservePassword) {
+                $state.GuestPassword = (Convert-MuseSecureString -Secure $desiredPassword)
+                $state.PasswordMode = if ([string]::IsNullOrEmpty([string]$state.GuestPassword)) { 'Blank' } else { 'Explicit' }
+            } else {
+                $state.PasswordMode = 'Manual'
             }
             $null = Save-MusePrivateState -Directory $DeploymentReportPath -State $state
 
@@ -617,7 +650,7 @@ try {
             if ($gpuDetection) {
                 if ($gpuDetection.HostDriverCopySupported) {
                     try {
-                        $configuredCredential = New-Object PSCredential(".\$GuestUserName", $desiredPassword)
+                        $configuredCredential = if ($preservePassword) { $GuestCredential } else { New-Object PSCredential(".\$GuestUserName", $desiredPassword) }
                         $gpuInstall = (& (Join-Path $PSScriptRoot 'scripts\Install-GpuDriver.ps1') -ConfigPath $ConfigPath -Credential $configuredCredential -NoRestart | ConvertFrom-Json)
                         $state.GpuDriverStatus = $gpuInstall.Status
                         $state.GpuDriverHealthy = $gpuInstall.DriverHealthy
@@ -642,6 +675,12 @@ try {
     $finalState = Get-MusePrivateState -Directory $DeploymentReportPath -VmName $VmName
     if (-not $finalState) { throw '没有可用的私人部署状态；请先执行 Auto 或 Configure，不能编造连接话术。' }
     $report = New-MuseDeploymentReport -State $finalState -Directory $DeploymentReportPath -SourceRoot $sourceRoot
+    $finalMode = [string](Get-MusePropertyValue $finalState 'GuestAccountMode' '')
+    if (-not $finalMode) { $finalMode = [string](Get-MusePropertyValue $finalState 'PasswordMode' '') }
+    $finalMessage = if ($report.Complete) {
+        if ($finalMode -eq 'Manual') { '私人 Muse 连接话术已生成；Manual 密码由使用者自行保管，未保存到 state，均未写入公开仓库。' }
+        else { '私人 Muse 连接话术已生成；密码在单独文件中，均未写入公开仓库。' }
+    } else { '安装流程完成，但 Tailscale 登录或仓库地址仍待补充；未使用旧 IP 或虚构地址。' }
     [ordered]@{
         Success = $true
         Stage = $Stage
@@ -661,7 +700,7 @@ try {
         PrivateReportStatus = $report.Status
         PrivatePromptPath = $report.PromptPath
         PrivateCredentialPath = $report.CredentialPath
-        Message = if ($report.Complete) { '私人 Muse 连接话术已生成；密码在单独文件中，均未写入公开仓库。' } else { '安装流程完成，但 Tailscale 登录或仓库地址仍待补充；未使用旧 IP 或虚构地址。' }
+        Message = $finalMessage
     } | ConvertTo-Json -Depth 6 -Compress
 } catch {
     Write-Error $_.Exception.Message -ErrorAction Stop

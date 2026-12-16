@@ -34,12 +34,12 @@ $HostNatAddress = ''
 $GuestIpAddress = ''
 $GuestDnsServers = @('1.1.1.1', '8.8.8.8')
 
-# muse 专用账户：Manual 由使用者在 OOBE 中自行创建账户并设置密码；
+# muse 专用账户：Manual 由使用者在 OOBE 中自行创建账户并设置密码（脚本不重置、不保存密码）；
 # Blank 创建空密码 muse 账户，主流程保持空密码并同步自动登录，只允许配合私有 NAT / Tailscale 使用。
 $GuestAccountMode = 'Blank' # 可选：Manual / Blank；Blank 保持空密码，不会擅自改成随机强密码。
 $GuestUserName = 'muse'
 $EnableAutoLogon = $true     # 当前仅 Blank 模式支持初始自动登录。
-$GuestPassword = ''          # 留空 = Blank 模式保持空密码；显式填写才会改成该密码。不要提交真实密码。
+$GuestPassword = ''          # 仅 Blank 模式生效：留空 = 保持空密码；显式填写才改成该密码。Manual 模式忽略此值且不保存密码。不要提交真实密码。
 $GuestInstallTimeoutMinutes = 60
 
 # 仅从 Tailscale 官方地址下载并安装 AMD64 MSI；登录由使用者自己完成。
