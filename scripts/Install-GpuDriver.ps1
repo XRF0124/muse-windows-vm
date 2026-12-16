@@ -18,46 +18,6 @@ $commonPath = Join-Path $PSScriptRoot 'Common.ps1'
 if (-not (Test-Path -LiteralPath $commonPath)) { throw "找不到公共函数：$commonPath" }
 . $commonPath
 
-function Get-HostNvidiaDriver {
-    $video = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' } | Select-Object -First 1
-    if (-not $video) { throw '未检测到 NVIDIA 显卡。' }
-    if (-not (Get-VMHostPartitionableGpu -ErrorAction Stop | Where-Object { $_.Name -match 'VEN_10DE' })) {
-        throw '当前 NVIDIA 显卡或驱动不支持 GPU-PV。'
-    }
-    $signed = Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceID -eq $video.PNPDeviceID } | Select-Object -First 1
-    if (-not $signed -or -not $signed.InfName) { throw '无法确定当前 NVIDIA 设备正在使用的 INF 驱动。' }
-    $onlineDrivers = Get-WindowsDriver -Online -Driver $signed.InfName -ErrorAction Stop
-    $driver = $onlineDrivers | Where-Object { $_.HardwareDescription -eq $video.Name } | Select-Object -First 1
-    if (-not $driver) { $driver = $onlineDrivers | Select-Object -First 1 }
-    if (-not $driver -or -not $driver.OriginalFileName) { throw 'DISM 无法返回 NVIDIA 驱动的原始 DriverStore 路径。' }
-    $sourceInf = $driver.OriginalFileName
-    $sourceDirectory = Split-Path -Parent $sourceInf
-    $storeRoot = [IO.Path]::GetFullPath((Join-Path $env:SystemRoot 'System32\DriverStore\FileRepository'))
-    $fullSource = [IO.Path]::GetFullPath($sourceDirectory)
-    if (-not $fullSource.StartsWith($storeRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        throw '检测到的驱动不在 Windows DriverStore 中，已停止复制。'
-    }
-    if (-not (Test-Path -LiteralPath $sourceInf)) { throw "驱动 INF 不存在：$sourceInf" }
-    if (-not (Test-Path -LiteralPath (Join-Path $sourceDirectory 'nvlddmkm.sys'))) {
-        throw '驱动目录缺少 nvlddmkm.sys，可能不是完整的 NVIDIA 显示驱动。'
-    }
-    $files = @(Get-ChildItem -LiteralPath $sourceDirectory -Recurse -File -ErrorAction Stop)
-    $virtualGpuInf = Join-Path $sourceDirectory 'nvhvv.inf'
-    return [pscustomobject]@{
-        GpuName = $video.Name
-        DeviceId = $video.PNPDeviceID
-        DriverVersion = $video.DriverVersion
-        InfName = $signed.InfName
-        InfFileName = Split-Path -Leaf $sourceInf
-        SourceInf = $sourceInf
-        SourceDirectory = $sourceDirectory
-        FolderName = Split-Path -Leaf $sourceDirectory
-        FileCount = $files.Count
-        SizeBytes = [uint64](($files | Measure-Object -Property Length -Sum).Sum)
-        VirtualGpuInfExists = Test-Path -LiteralPath $virtualGpuInf
-    }
-}
-
 function Get-HostNvidiaRuntimeManifest {
     param([string]$DeviceId)
     # Antecedent/Dependent 是 CIM 对象，不能把 Antecedent 当作 WMI 字符串引用比较。
@@ -122,53 +82,6 @@ function Wait-Guest {
     throw "等待虚拟机 PowerShell Direct 超时：$lastError"
 }
 
-function Get-GuestGpuState {
-    param([System.Management.Automation.PSCredential]$GuestCredential)
-    return Invoke-Command -VMName $VmName -Credential $GuestCredential -ScriptBlock {
-        $device = Get-PnpDevice -Class Display -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'NVIDIA' } | Select-Object -First 1
-        $problem = $null
-        if ($device) {
-            $problem = Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Data
-        }
-        $smiPath = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
-        $smiOutput = $null
-        $smiExit = $null
-        if (Test-Path -LiteralPath $smiPath) {
-            $smiOutput = (& $smiPath 2>&1 | Out-String).Trim()
-            $smiExit = $LASTEXITCODE
-        }
-        Start-Sleep -Seconds 3
-        $service = Get-CimInstance Win32_SystemDriver -Filter "Name='nvlddmkm'" -ErrorAction SilentlyContinue
-        $vrd = Get-CimInstance Win32_SystemDriver -Filter "Name='VirtualRender'" -ErrorAction SilentlyContinue
-        [pscustomobject]@{
-            DeviceStatus = $device.Status
-            DeviceFriendlyName = $device.FriendlyName
-            DeviceProblem = $problem
-            ServiceExists = [bool]$service
-            ServiceState = $service.State
-            ServiceStartMode = $service.StartMode
-            ServicePath = $service.PathName
-            VirtualRenderState = $vrd.State
-            NvidiaSmiExists = Test-Path -LiteralPath $smiPath
-            NvidiaSmiExitCode = $smiExit
-            NvidiaSmiOutput = $smiOutput
-        }
-    } -ErrorAction Stop
-}
-
-function Test-GuestGpuState {
-    param([object]$State)
-    $deviceHealthy = $State.DeviceStatus -eq 'OK' -and [int]$State.DeviceProblem -eq 0
-    $serviceHealthy = $State.ServiceExists -and $State.ServiceState -eq 'Running'
-    $smiHealthy = $State.NvidiaSmiExists -and $State.NvidiaSmiExitCode -eq 0
-    return [pscustomobject]@{
-        Success = $deviceHealthy -and $serviceHealthy -and $smiHealthy
-        DeviceHealthy = $deviceHealthy
-        NvlddmkmRunning = $serviceHealthy
-        NvidiaSmiHealthy = $smiHealthy
-    }
-}
-
 try {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
@@ -189,7 +102,7 @@ try {
     if ($VerifyOnly) {
         $Credential = Get-GuestCredential
         if ((Get-VM -Name $VmName).State -ne 'Running') { throw '虚拟机必须处于运行状态才能验证，脚本不会为验证自动开机。' }
-        $state = Get-GuestGpuState -GuestCredential $Credential
+        $state = Get-GuestGpuState -GuestCredential $Credential -VmName $VmName
         $health = Test-GuestGpuState $state
         if (-not $health.Success) {
             throw "GPU 验收未通过：Device=$($state.DeviceStatus)/Code $($state.DeviceProblem)，nvlddmkm=$($state.ServiceState)，nvidia-smi Exit=$($state.NvidiaSmiExitCode)。"
@@ -198,7 +111,7 @@ try {
         exit 0
     }
 
-    $driver = Get-HostNvidiaDriver
+    $driver = Get-MuseHostNvidiaDriver
     $runtime = Get-HostNvidiaRuntimeManifest -DeviceId $driver.DeviceId
     New-Item -ItemType Directory -Path $ManifestDirectory -Force | Out-Null
     $driverFiles = @(Get-ChildItem -LiteralPath $driver.SourceDirectory -Recurse -File -ErrorAction Stop | ForEach-Object {
@@ -224,6 +137,7 @@ try {
             Success = $true
             GpuName = $driver.GpuName
             DriverVersion = $driver.DriverVersion
+            FolderName = $driver.FolderName
             InfName = $driver.InfName
             SourceDirectory = $driver.SourceDirectory
             FileCount = $driver.FileCount
@@ -360,7 +274,7 @@ try {
         Wait-Guest -GuestCredential $Credential
     }
 
-    $guestState = Get-GuestGpuState -GuestCredential $Credential
+    $guestState = Get-GuestGpuState -GuestCredential $Credential -VmName $VmName
     $health = Test-GuestGpuState $guestState
     $mmio = Get-VM -Name $VmName | Select-Object LowMemoryMappedIoSpace, HighMemoryMappedIoSpace, GuestControlledCacheTypes
     if (-not $NoRestart) {
@@ -383,6 +297,8 @@ try {
         HashVerified = $true
         PnpUtilExitCode = $installResult.PnpUtilExitCode
         ServiceStartup = $installResult.ServiceStartup
+        DriverVersion = $driver.DriverVersion
+        FolderName = $driver.FolderName
         Mmio = $mmio
         Health = $health
         Guest = $guestState

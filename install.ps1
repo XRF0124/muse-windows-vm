@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('Auto', 'Configure', 'Controller', 'ResumeAfterTailscale', 'Report', 'TailscaleLink')]
+    [ValidateSet('Auto', 'Configure', 'Controller', 'Doctor', 'ResumeAfterTailscale', 'Report', 'TailscaleLink')]
     [string]$Stage = 'Auto',
     [string]$ConfigPath,
     [string]$WindowsIsoPath,
@@ -436,6 +436,7 @@ try {
     $sourceRoot = $PSScriptRoot
     $requiredScripts = @(
         'scripts\Common.ps1',
+        'scripts\Doctor.ps1',
         'scripts\Create-VM.ps1',
         'scripts\Configure-Resources.ps1',
         'scripts\Install-Controller.ps1',
@@ -458,6 +459,7 @@ try {
     foreach ($key in $invocationOverrides.Keys) { Set-Variable -Name $key -Value $invocationOverrides[$key] -Scope Local }
     if (-not $InstallTailscale) { $SkipTailscale = $true }
     . (Join-Path $PSScriptRoot 'scripts\Common.ps1')
+    . (Join-Path $PSScriptRoot 'scripts\Doctor.ps1')
     if (-not $DeploymentReportPath -or [IO.Path]::IsPathRooted($DeploymentReportPath) -eq $false) {
         throw '请在 config.local.ps1 设置仓库外的绝对 DeploymentReportPath。'
     }
@@ -469,6 +471,33 @@ try {
     $networkPlan = Get-MuseNetworkPlan -NatPrefix $NatPrefix -HostNatAddress $HostNatAddress -GuestIpAddress $GuestIpAddress -DnsServers $GuestDnsServers
     $repositoryUrl = Get-MuseRepositoryUrl -SourceRoot $sourceRoot -ConfiguredUrl $RepositoryUrl
     $existingState = Get-MusePrivateState -Directory $DeploymentReportPath -VmName $VmName
+
+    if ($Stage -eq 'Doctor') {
+        $doctorTimestamp = Get-Date -Format 'yyyyMMdd-HHmmssfff'
+        $doctorReportPath = Join-Path $DeploymentReportPath ("doctor-$doctorTimestamp.json")
+        $doctorConfig = @{
+            CpuPercent = [int]$CpuPercent
+            CpuCount = [int]$CpuCount
+            MemoryGB = [int]$MemoryGB
+            StorageGB = [int]$StorageGB
+            GpuPercent = [int]$GpuPercent
+            HostMinimumFreeMemoryGB = [double]$HostMinimumFreeMemoryGB
+            VmStoragePath = [string]$VmStoragePath
+            VmSwitchName = [string]$VmSwitchName
+            NatName = [string]$NatName
+            GuestAccountMode = [string]$GuestAccountMode
+            GuestUserName = [string]$GuestUserName
+            EnableAutoLogon = [bool]$EnableAutoLogon
+            GuestPassword = [string]$GuestPassword
+        }
+        $doctorReport = Get-MuseDoctorReport -VmName $VmName -NetworkPlan $networkPlan -ExistingState $existingState -GuestCredential $GuestCredential -Config $doctorConfig -SourceRoot $sourceRoot -ReportPath $doctorReportPath
+        [void][IO.Directory]::CreateDirectory($DeploymentReportPath)
+        $doctorJson = $doctorReport | ConvertTo-Json -Depth 12 -Compress
+        [IO.File]::WriteAllText($doctorReportPath, $doctorJson, (New-Object System.Text.UTF8Encoding($true)))
+        $doctorMaskedJson = [regex]::Replace($doctorJson, '\b100\.(?:\d{1,3}\.){2}\d{1,3}\b(?!/)', '100.x.x.x')
+        $doctorMaskedJson
+        exit 0
+    }
 
     if ($ValidateOnly) {
         $createValidation = $null
@@ -656,6 +685,8 @@ try {
                         $state.GpuDriverHealthy = $gpuInstall.DriverHealthy
                         $state.GpuDriverTransferVerified = $gpuInstall.HashVerified
                         $state.GpuDriverBlockReason = $gpuInstall.Message
+                        if ($gpuInstall.DriverVersion) { $state.HostDriverVersion = [string]$gpuInstall.DriverVersion }
+                        if ($gpuInstall.FolderName) { $state.HostDriverFolder = [string]$gpuInstall.FolderName }
                     } catch {
                         $state.GpuDriverStatus = 'Blocked'
                         $state.GpuDriverHealthy = $false
