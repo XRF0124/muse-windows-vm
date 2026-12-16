@@ -2,9 +2,14 @@
 
 本项目按部署实测持续迭代；所有真实密码、Tailscale 地址、NAT 地址和私人报告只保存在仓库外，不写入本仓库。
 
+## 阶段 B 第 1 批补充修正
+
+- **Doctor 对非本仓库托管 VM 的检查范围**：虚拟机网卡不在配置的 `VmSwitchName` 上时，仓库专用的网络配置、客户机静态 IP/默认路由/DNS 配置、Muse 防火墙和客户机 GPU 驱动交付检查标记为 `SKIP`，并在 Message/Evidence 中保留实际只读观测值；不再把这些非仓库部署差异报成 `FAIL`。通用 RDP/NLA、自动登录、Tailscale 和稳定性检查继续执行。
+- **提交拆分**：第 1 批按 NLA、防火墙规则、Manual 密码策略、网络冲突预检、Doctor、文档拆为独立提交，拆分前后的文件内容完全一致。
+
 ## 阶段 B 第 1 批 — NLA、Manual、防火墙、网络预检与只读 Doctor
 
-- **NLA 最终状态修正**：`Set-MuseGuestNetworkAndIdentity` 按有效密码写入 DWord 并回读：Blank 空密码最终 `UserAuthentication=0`，非 Blank（含 Manual）为 `1`。同时统一以 DWord 写入 `fDenyTSConnections=0` 和 `LimitBlankPasswordUse`。
+- **NLA 最终状态修正（已修改，新建 VM 实测待完成）**：`Set-MuseGuestNetworkAndIdentity` 按有效密码写入 DWord 并回读：Blank 空密码最终 `UserAuthentication=0`，非 Blank（含 Manual）为 `1`。同时统一以 DWord 写入 `fDenyTSConnections=0` 和 `LimitBlankPasswordUse`。代码已修改，但尚未在新建 Blank VM 上完成最终值回读和真实 RDP 空密码登录验收；发版前必须通过该验收。
 - **防火墙规则统一**：无人值守规则与 Configure 统一命名为 `Muse RDP private networks` / `Muse ICMP private networks`；Configure 只清理这三个确切旧规则名（含 `Muse RDP Tailscale only`）后重建，不触碰其他规则。
 - **Manual 模式纠正**：不再重置 OOBE 密码，不再把密码写入 `deployment-state.json`；`muse-credentials.txt` 写明“密码由使用者自行保管”。无保存凭据时 `TailscaleLink`、`ResumeAfterTailscale` 要求显式传入 `-GuestCredential`，`Doctor` 将客户机检查标为 `SKIP`。
 - **网络冲突只读预检**：新增 `Get-MuseNetworkConflictReport` / `Assert-MuseNetworkConflictFree`，检查与主机所有非回环 IPv4 网卡及 NetNat 的重叠，排除当前 NAT vEthernet 自身；供 `New-PrivateNetwork`、`Create-VM.ps1 -ValidateOnly` 和 `Doctor` 共用。

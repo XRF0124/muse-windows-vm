@@ -211,12 +211,23 @@ function Get-MuseDoctorReport {
     }
 
     $vm = $null
+    $vmOnRepoSwitch = $null
+    $nonRepoVm = $false
+    $vmSwitchNames = @()
     if ($hvReady) {
         try { $vm = Get-VM -Name $VmName -ErrorAction Stop } catch { $vm = $null }
     }
     if (-not $vm) {
         & $add 'Host' 'VM' 'FAIL' "未找到虚拟机：$VmName" @{ VmName = $VmName }
     } else {
+        try {
+            $vmAdapters = @(Get-VMNetworkAdapter -VMName $VmName -ErrorAction Stop)
+            $vmSwitchNames = @($vmAdapters | ForEach-Object { [string]$_.SwitchName } | Where-Object { $_ } | Select-Object -Unique)
+            $vmOnRepoSwitch = [bool]($vmAdapters | Where-Object { [string]$_.SwitchName -eq [string]$Config.VmSwitchName })
+        } catch {
+            $vmOnRepoSwitch = $null
+        }
+        $nonRepoVm = ($vmOnRepoSwitch -eq $false)
         $vmState = $vm.State.ToString()
         $vmStatus = 'OK'
         if ($vmState -notin @('Running', 'Off')) { $vmStatus = 'WARN' }
@@ -292,7 +303,13 @@ function Get-MuseDoctorReport {
         $hostAddress = Get-NetIPAddress -InterfaceAlias ("vEthernet ($($Config.VmSwitchName))") -AddressFamily IPv4 -IPAddress ([string]$NetworkPlan.HostAddress) -ErrorAction SilentlyContinue
         $netConfigured = ([bool]$switch -and $switch.SwitchType -eq 'Internal' -and [bool]$nat -and [string]$nat.InternalIPInterfaceAddressPrefix -eq [string]$NetworkPlan.NatPrefix -and [bool]$hostAddress)
         $netConfiguredStatus = 'OK'; if (-not $netConfigured) { $netConfiguredStatus = 'FAIL' }
-        & $add 'Host' 'NetworkConfiguration' $netConfiguredStatus $(if ($netConfigured) { '交换机、NAT 和主机私有地址存在且与配置一致。' } else { "网络配置不完整：Switch=$([bool]$switch)，SwitchType=$(if ($switch) { $switch.SwitchType } else { '' })，Nat=$([bool]$nat)，NatPrefix=$(if ($nat) { $nat.InternalIPInterfaceAddressPrefix } else { '' })，HostAddress=$([bool]$hostAddress)。" }) @{ VmSwitchName = [string]$Config.VmSwitchName; SwitchType = if ($switch) { $switch.SwitchType.ToString() } else { '' }; NatName = [string]$Config.NatName; NatPrefix = if ($nat) { [string]$nat.InternalIPInterfaceAddressPrefix } else { '' }; ExpectedNatPrefix = [string]$NetworkPlan.NatPrefix; HostAddress = [string]$NetworkPlan.HostAddress; HostAddressExists = [bool]$hostAddress }
+        $netConfiguredMessage = if ($netConfigured) { '交换机、NAT 和主机私有地址存在且与配置一致。' } else { "网络配置不完整：Switch=$([bool]$switch)，SwitchType=$(if ($switch) { $switch.SwitchType } else { '' })，Nat=$([bool]$nat)，NatPrefix=$(if ($nat) { $nat.InternalIPInterfaceAddressPrefix } else { '' })，HostAddress=$([bool]$hostAddress)。" }
+        if ($nonRepoVm) {
+            $netConfiguredStatus = 'SKIP'
+            $vmSwitchDisplay = if ($vmSwitchNames.Count) { $vmSwitchNames -join ', ' } else { '（未连接或无法读取）' }
+            $netConfiguredMessage = "非本仓库托管网络：虚拟机网卡连接到 $vmSwitchDisplay，不是配置的仓库交换机 $([string]$Config.VmSwitchName)；跳过仓库专用网络配置检查（只读观测：Switch=$([bool]$switch)，Nat=$([bool]$nat)，HostAddress=$([bool]$hostAddress)）。"
+        }
+        & $add 'Host' 'NetworkConfiguration' $netConfiguredStatus $netConfiguredMessage @{ VmSwitchName = [string]$Config.VmSwitchName; VmSwitchNames = @($vmSwitchNames); RepoManagedNetwork = if ($null -eq $vmOnRepoSwitch) { 'Unknown' } else { [bool]$vmOnRepoSwitch }; SwitchType = if ($switch) { $switch.SwitchType.ToString() } else { '' }; NatName = [string]$Config.NatName; NatPrefix = if ($nat) { [string]$nat.InternalIPInterfaceAddressPrefix } else { '' }; ExpectedNatPrefix = [string]$NetworkPlan.NatPrefix; HostAddress = [string]$NetworkPlan.HostAddress; HostAddressExists = [bool]$hostAddress }
     } catch {
         & $add 'Host' 'NetworkConfiguration' 'FAIL' "网络配置只读检查失败：$($_.Exception.Message)" @{ Error = $_.Exception.Message }
     }
@@ -377,18 +394,34 @@ function Get-MuseDoctorReport {
             $mainDhcp = $snap.DhcpInterfaces | Where-Object { $_.InterfaceAlias -eq $mainAlias } | Select-Object -First 1
             $dhcpDisabled = ([bool]$mainDhcp -and [string]$mainDhcp.Dhcp -eq 'Disabled')
             $staticStatus = 'OK'; if (-not ($ipMatch -and $dhcpDisabled)) { $staticStatus = 'FAIL' }
-            & $add 'Guest' 'StaticIP' $staticStatus "主网卡=$mainAlias，期望 $($NetworkPlan.GuestAddress)/$($NetworkPlan.PrefixLength)，DHCP期望 Disabled。" @{ MainAdapterAlias = $mainAlias; ExpectedAddress = [string]$NetworkPlan.GuestAddress; ExpectedPrefixLength = [int]$NetworkPlan.PrefixLength; IpAddresses = @($mainIps); Dhcp = if ($mainDhcp) { [string]$mainDhcp.Dhcp } else { '' } }
+            $staticActual = (($mainIps | ForEach-Object { "$($_.IPAddress)/$($_.PrefixLength)" }) -join ', ')
+            $staticMessage = "主网卡=$mainAlias，期望 $($NetworkPlan.GuestAddress)/$($NetworkPlan.PrefixLength)，DHCP期望 Disabled。"
+            if ($nonRepoVm) {
+                $staticStatus = 'SKIP'
+                $staticMessage = "非本仓库托管网络，跳过仓库静态 IP 检查；实际主网卡=$mainAlias，地址=$staticActual，DHCP=$(if ($mainDhcp) { [string]$mainDhcp.Dhcp } else { '' })。"
+            }
+            & $add 'Guest' 'StaticIP' $staticStatus $staticMessage @{ MainAdapterAlias = $mainAlias; ExpectedAddress = [string]$NetworkPlan.GuestAddress; ExpectedPrefixLength = [int]$NetworkPlan.PrefixLength; IpAddresses = @($mainIps); Dhcp = if ($mainDhcp) { [string]$mainDhcp.Dhcp } else { '' }; RepoManagedNetwork = (-not $nonRepoVm) }
 
             $defaultRoute = @($snap.Routes | Where-Object { $_.InterfaceAlias -eq $mainAlias -and $_.NextHop -eq [string]$NetworkPlan.HostAddress }) | Select-Object -First 1
             $routeStatus = 'OK'; if (-not $defaultRoute) { $routeStatus = 'FAIL' }
-            & $add 'Guest' 'DefaultRoute' $routeStatus "默认路由期望经 $($NetworkPlan.HostAddress)。" @{ Routes = @($snap.Routes); ExpectedNextHop = [string]$NetworkPlan.HostAddress; MainAdapterAlias = $mainAlias }
+            $routeMessage = "默认路由期望经 $($NetworkPlan.HostAddress)。"
+            if ($nonRepoVm) {
+                $routeStatus = 'SKIP'
+                $routeMessage = "非本仓库托管网络，跳过仓库默认路由检查；实际默认路由=$((@($snap.Routes | ForEach-Object { "$($_.InterfaceAlias)->$($_.NextHop)" })) -join ', ')。"
+            }
+            & $add 'Guest' 'DefaultRoute' $routeStatus $routeMessage @{ Routes = @($snap.Routes); ExpectedNextHop = [string]$NetworkPlan.HostAddress; MainAdapterAlias = $mainAlias; RepoManagedNetwork = (-not $nonRepoVm) }
 
             $dnsEntry = $snap.DnsEntries | Where-Object { $_.InterfaceAlias -eq $mainAlias } | Select-Object -First 1
             $actualDns = if ($dnsEntry) { @($dnsEntry.ServerAddresses | ForEach-Object { [string]$_ }) } else { @() }
             $expectedDns = @($NetworkPlan.DnsServers | ForEach-Object { [string]$_ })
             $dnsMatch = ((@($actualDns | Sort-Object) -join ',') -eq (@($expectedDns | Sort-Object) -join ','))
             $dnsStatus = 'OK'; if (-not $dnsMatch) { $dnsStatus = 'FAIL' }
-            & $add 'Guest' 'DnsConfigured' $dnsStatus "主网卡 DNS 期望 $($expectedDns -join ', ')，实际 $($actualDns -join ', ')。" @{ MainAdapterAlias = $mainAlias; Expected = $expectedDns; Actual = $actualDns }
+            $dnsMessage = "主网卡 DNS 期望 $($expectedDns -join ', ')，实际 $($actualDns -join ', ')。"
+            if ($nonRepoVm) {
+                $dnsStatus = 'SKIP'
+                $dnsMessage = "非本仓库托管网络，跳过仓库 DNS 配置检查；实际主网卡 DNS=$($actualDns -join ', ')。"
+            }
+            & $add 'Guest' 'DnsConfigured' $dnsStatus $dnsMessage @{ MainAdapterAlias = $mainAlias; Expected = $expectedDns; Actual = $actualDns; RepoManagedNetwork = (-not $nonRepoVm) }
 
             $resolveStatus = 'OK'; if (-not [bool]$snap.ResolveOk) { $resolveStatus = 'FAIL' }
             & $add 'Guest' 'DnsResolution' $resolveStatus $(if ($snap.ResolveOk) { "Resolve-DnsName 解析成功：$($snap.ResolveAddress)" } else { "Resolve-DnsName 解析失败：$($snap.ResolveError)" }) @{ ResolveOk = [bool]$snap.ResolveOk; Address = [string]$snap.ResolveAddress; Error = [string]$snap.ResolveError }
@@ -429,7 +462,12 @@ function Get-MuseDoctorReport {
             }
             $firewallOk = ($rdpMatch -and $icmpMatch -and $oldRules.Count -eq 0)
             $firewallStatus = 'OK'; if (-not $firewallOk) { $firewallStatus = 'FAIL' }
-            & $add 'Guest' 'FirewallRules' $firewallStatus $(if ($firewallOk) { '仅存在预期的 RDP/ICMP 规则，范围包含主机私有地址与 Tailscale CGNAT 网段，旧规则已清理。' } else { "规则异常：RDP期望=$rdpMatch，ICMP期望=$icmpMatch，旧规则数=$($oldRules.Count)。" }) @{ ExpectedRuleNames = $expectedRuleNames; Rules = @($snap.FirewallRules); LegacyRuleCount = $oldRules.Count; RdpMatch = $rdpMatch; IcmpMatch = $icmpMatch }
+            $firewallMessage = if ($firewallOk) { '预期规则存在，范围包含主机私有地址与 Tailscale CGNAT 网段，旧规则已清理。' } else { "规则异常：RDP期望=$rdpMatch，ICMP期望=$icmpMatch，旧规则数=$($oldRules.Count)。" }
+            if ($nonRepoVm) {
+                $firewallStatus = 'SKIP'
+                $firewallMessage = "非本仓库托管网络，跳过仓库防火墙规则检查（只读观测：RDP期望=$rdpMatch，ICMP期望=$icmpMatch，旧规则数=$($oldRules.Count)）。"
+            }
+            & $add 'Guest' 'FirewallRules' $firewallStatus $firewallMessage @{ ExpectedRuleNames = $expectedRuleNames; Rules = @($snap.FirewallRules); LegacyRuleCount = $oldRules.Count; RdpMatch = $rdpMatch; IcmpMatch = $icmpMatch; RepoManagedNetwork = (-not $nonRepoVm) }
 
             $expectedAutoLogon = ($effectiveMode -eq 'Blank' -and [bool]$Config.EnableAutoLogon)
             $autoLogonActual = [string](Get-MusePropertyValue $snap 'AutoAdminLogon' '')
@@ -445,18 +483,33 @@ function Get-MuseDoctorReport {
                 & $add 'Guest' 'GpuDevice' 'SKIP' '配置 GpuPercent=0，不检查客户机 GPU。' @{ GpuPercent = 0 }
             } else {
                 $deviceStatus = 'OK'; if (-not [bool]$gpuHealth.DeviceHealthy) { $deviceStatus = 'FAIL' }
-                & $add 'Guest' 'GpuDevice' $deviceStatus "NVIDIA 设备=$($gpuState.DeviceFriendlyName)，Status=$($gpuState.DeviceStatus)，ProblemCode=$($gpuState.DeviceProblem)。" @{ DeviceFriendlyName = $gpuState.DeviceFriendlyName; DeviceStatus = $gpuState.DeviceStatus; DeviceProblem = $gpuState.DeviceProblem; DeviceHealthy = [bool]$gpuHealth.DeviceHealthy }
+                $deviceMessage = "NVIDIA 设备=$($gpuState.DeviceFriendlyName)，Status=$($gpuState.DeviceStatus)，ProblemCode=$($gpuState.DeviceProblem)。"
+                if ($nonRepoVm) {
+                    $deviceStatus = 'SKIP'
+                    $deviceMessage = "非本仓库托管网络，跳过客户机 GPU 驱动交付检查（只读观测：设备=$($gpuState.DeviceFriendlyName)，Status=$($gpuState.DeviceStatus)，ProblemCode=$($gpuState.DeviceProblem)；说明客户机当前未安装完整 NVIDIA 驱动，不是 Doctor 误报）。"
+                }
+                & $add 'Guest' 'GpuDevice' $deviceStatus $deviceMessage @{ DeviceFriendlyName = $gpuState.DeviceFriendlyName; DeviceStatus = $gpuState.DeviceStatus; DeviceProblem = $gpuState.DeviceProblem; DeviceHealthy = [bool]$gpuHealth.DeviceHealthy; RepoManagedNetwork = (-not $nonRepoVm) }
 
                 $nvStatus = 'FAIL'
                 if ($gpuState.ServiceExists -and $gpuState.ServiceState -eq 'Running') {
                     $nvStatus = 'OK'; if ($gpuState.ServiceStartMode -ne 'Auto') { $nvStatus = 'WARN' }
                 }
-                & $add 'Guest' 'Nvlddmkm' $nvStatus "nvlddmkm 存在=$($gpuState.ServiceExists)，State=$($gpuState.ServiceState)，StartMode=$($gpuState.ServiceStartMode)。" @{ ServiceExists = [bool]$gpuState.ServiceExists; ServiceState = $gpuState.ServiceState; ServiceStartMode = $gpuState.ServiceStartMode; ServicePath = $gpuState.ServicePath }
+                $nvMessage = "nvlddmkm 存在=$($gpuState.ServiceExists)，State=$($gpuState.ServiceState)，StartMode=$($gpuState.ServiceStartMode)。"
+                if ($nonRepoVm) {
+                    $nvStatus = 'SKIP'
+                    $nvMessage = "非本仓库托管网络，跳过客户机 GPU 驱动交付检查；只读观测：nvlddmkm 存在=$($gpuState.ServiceExists)，State=$($gpuState.ServiceState)。"
+                }
+                & $add 'Guest' 'Nvlddmkm' $nvStatus $nvMessage @{ ServiceExists = [bool]$gpuState.ServiceExists; ServiceState = $gpuState.ServiceState; ServiceStartMode = $gpuState.ServiceStartMode; ServicePath = $gpuState.ServicePath; RepoManagedNetwork = (-not $nonRepoVm) }
 
                 $smiStatus = 'FAIL'; if ($gpuState.NvidiaSmiExists -and $gpuState.NvidiaSmiExitCode -eq 0) { $smiStatus = 'OK' }
                 $smiFirstLine = ''
                 if ($gpuState.NvidiaSmiOutput) { $smiFirstLine = ([string]$gpuState.NvidiaSmiOutput -split "`r?`n")[0] }
-                & $add 'Guest' 'NvidiaSmi' $smiStatus "nvidia-smi 存在=$($gpuState.NvidiaSmiExists)，退出码=$($gpuState.NvidiaSmiExitCode)。" @{ NvidiaSmiExists = [bool]$gpuState.NvidiaSmiExists; ExitCode = $gpuState.NvidiaSmiExitCode; OutputFirstLine = $smiFirstLine }
+                $smiMessage = "nvidia-smi 存在=$($gpuState.NvidiaSmiExists)，退出码=$($gpuState.NvidiaSmiExitCode)。"
+                if ($nonRepoVm) {
+                    $smiStatus = 'SKIP'
+                    $smiMessage = "非本仓库托管网络，跳过客户机 GPU 驱动交付检查；只读观测：nvidia-smi 存在=$($gpuState.NvidiaSmiExists)，退出码=$($gpuState.NvidiaSmiExitCode)。"
+                }
+                & $add 'Guest' 'NvidiaSmi' $smiStatus $smiMessage @{ NvidiaSmiExists = [bool]$gpuState.NvidiaSmiExists; ExitCode = $gpuState.NvidiaSmiExitCode; OutputFirstLine = $smiFirstLine; RepoManagedNetwork = (-not $nonRepoVm) }
             }
 
             $tsServiceStatus = 'FAIL'; if ($snap.TailscaleServiceExists -and $snap.TailscaleServiceStatus -eq 'Running') { $tsServiceStatus = 'OK' }
