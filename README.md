@@ -87,7 +87,7 @@ $GuestAccountMode = 'Manual'
 $EnableAutoLogon = $false
 ```
 
-先执行 `.\install.ps1 -NoStart` 创建虚拟机；得到使用者明确的开机许可后再启动，由使用者完成 Windows OOBE 并创建与 `$GuestUserName` 同名的账户。随后在使用者本机通过 `Get-Credential` 输入凭据，再执行 `.\install.ps1 -Stage Configure -GuestCredential $credential`。不要改回 Blank 假装账户已存在。Manual 路线不保存 OOBE 密码，也不会自动开启自动登录。
+先执行 `.\install.ps1 -NoStart` 创建虚拟机；得到使用者明确的开机许可后再启动，由使用者完成 Windows OOBE 并创建与 `$GuestUserName` 同名的账户。随后在使用者本机通过 `Get-Credential` 输入凭据，再执行 `.\install.ps1 -Stage Configure -GuestCredential $credential`。Manual 模式不会重置 OOBE 密码，也不会把密码写入 `deployment-state.json`；`muse-credentials.txt` 会明确写“密码由使用者自行保管”。没有保存凭据时，`-Stage TailscaleLink` 和 `-Stage ResumeAfterTailscale` 也要求传入 `-GuestCredential`。不要改回 Blank 假装账户已存在。Manual 路线不保存 OOBE 密码，也不会自动开启自动登录。
 
 主流程依次完成：Hyper-V 检查、创建虚拟机、编译控制面板并验收桌面“虚拟机”入口、配置客户机静态 NAT/RDP、安装 Tailscale MSI、生成仓库外私人报告。已有虚拟机可运行 `.\install.ps1 -Stage Configure`；只验收控制面板可运行 `-Stage Controller`。
 
@@ -109,7 +109,7 @@ $EnableAutoLogon = $false
 - `NatPrefix`、`HostNatAddress`、`GuestIpAddress`、`GuestDnsServers`：私有 `/24` NAT 和静态客户机网络；Internal NAT 不提供 DHCP。
 - `DeploymentReportPath`：必须是仓库外绝对路径，真实地址、密码和 Muse 话术只写到这里。
 - `GuestAccountMode = 'Blank'`：默认用于首次无人值守；主流程保持空密码，不会改成随机强密码。
-- `GuestAccountMode = 'Manual'`：使用者在 OOBE 自行创建账户；已有虚拟机通过 `Get-Credential` 只读入内存。
+- `GuestAccountMode = 'Manual'`：使用者在 OOBE 自行创建账户；已有虚拟机通过 `Get-Credential` 只读入内存。脚本不重置 OOBE 密码、不把密码写入 `deployment-state.json`，后续 `TailscaleLink` / `ResumeAfterTailscale` 需要显式传入 `-GuestCredential`。
 - `EnableAutoLogon`：当前只支持 Blank 初始自动登录；空密码时同步写入空密码自动登录。
 
 ## 控制面板
@@ -160,6 +160,20 @@ $EnableAutoLogon = $false
 
 默认使用 GitHub 官方地址，不依赖第三方镜像。当前仓库没有 Releases 附件；若当前网络无法访问 GitHub，可由使用者自行选择可信代理获取当前源码，并核对提交号和文件哈希。任何镜像或代理都不能用来绕过账号登录、泄露凭据或替换源码。
 
+## 只读诊断（-Stage Doctor）
+
+部署后或排查前可运行只读诊断：
+
+```powershell
+.\install.ps1 -Stage Doctor
+```
+
+- 只读检查主机管理员权限、Hyper-V、VM 状态/CPU/固定内存/检查点、AutomaticStart/StopAction、GPU 分区和配额、MMIO、私有网络/NAT/主机地址、网络冲突、驱动版本对比、主机空闲内存和磁盘。
+- 虚拟机运行时再只读检查客户机静态 IP、路由、DNS 解析、RDP/NLA/空密码限制、防火墙规则、自动登录、NVIDIA 设备/`nvlddmkm`/`nvidia-smi`、Tailscale 状态和当前电源/屏保/锁屏/RDP 超时/更新重启策略。
+- **不会启用 Windows 功能、不会创建或启动虚拟机、不会调用 GPU 复制/清单生成、不会写 `deployment-state.json`、不会改配置。** 虚拟机未运行或 Manual 模式没有凭据且未传 `-GuestCredential` 时，客户机检查直接标记 `SKIP`，不等待、不开机。
+- 终端输出默认把 Tailscale CGNAT 地址打码；完整报告写入 `DeploymentReportPath\doctor-<时间戳>.json`。
+- 旧 `deployment-state.json` 缺少 `HostDriverVersion` / `HostDriverFolder` 时只报 `WARN`。新一次 GPU 安装成功会把 `DriverVersion` 和 `FolderName` 记录到状态中。
+
 ## 验证
 
 安装后可进行一次完整的“运行 → 正常关机 → 再开机”测试：
@@ -179,7 +193,7 @@ $credential = Get-Credential -UserName muse
 
 ## Muse 连接话术
 
-`prompts/muse-connect-one-line.txt` 是公开模板，只含占位符。主流程在 `DeploymentReportPath` 生成 `muse-connect-one-line.txt`、`muse-credentials.txt` 和私人状态文件；目录若位于仓库内，会在写入任何秘密前停止。仓库链接从本地配置或 Git remote 获取，Tailscale IPv4 从客户机实时状态读取；缺少任一项时报告 `NeedsLoginOrRepository`，不会编造完整话术。密码信息始终在单独文件中（Blank 空密码会明确写「空密码，直接回车」）。
+`prompts/muse-connect-one-line.txt` 是公开模板，只含占位符。主流程在 `DeploymentReportPath` 生成 `muse-connect-one-line.txt`、`muse-credentials.txt` 和私人状态文件；目录若位于仓库内，会在写入任何秘密前停止。仓库链接从本地配置或 Git remote 获取，Tailscale IPv4 从客户机实时状态读取；缺少任一项时报告 `NeedsLoginOrRepository`，不会编造完整话术。密码信息始终在单独文件中（Blank 空密码会明确写「空密码，直接回车」；Manual 模式写明「密码由使用者自行保管（部署脚本未保存）」）。
 
 ## 常见问题
 

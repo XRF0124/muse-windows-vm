@@ -2,6 +2,17 @@
 
 本项目按部署实测持续迭代；所有真实密码、Tailscale 地址、NAT 地址和私人报告只保存在仓库外，不写入本仓库。
 
+## 阶段 B 第 1 批 — NLA、Manual、防火墙、网络预检与只读 Doctor
+
+- **NLA 最终状态修正**：`Set-MuseGuestNetworkAndIdentity` 按有效密码写入 DWord 并回读：Blank 空密码最终 `UserAuthentication=0`，非 Blank（含 Manual）为 `1`。同时统一以 DWord 写入 `fDenyTSConnections=0` 和 `LimitBlankPasswordUse`。
+- **防火墙规则统一**：无人值守规则与 Configure 统一命名为 `Muse RDP private networks` / `Muse ICMP private networks`；Configure 只清理这三个确切旧规则名（含 `Muse RDP Tailscale only`）后重建，不触碰其他规则。
+- **Manual 模式纠正**：不再重置 OOBE 密码，不再把密码写入 `deployment-state.json`；`muse-credentials.txt` 写明“密码由使用者自行保管”。无保存凭据时 `TailscaleLink`、`ResumeAfterTailscale` 要求显式传入 `-GuestCredential`，`Doctor` 将客户机检查标为 `SKIP`。
+- **网络冲突只读预检**：新增 `Get-MuseNetworkConflictReport` / `Assert-MuseNetworkConflictFree`，检查与主机所有非回环 IPv4 网卡及 NetNat 的重叠，排除当前 NAT vEthernet 自身；供 `New-PrivateNetwork`、`Create-VM.ps1 -ValidateOnly` 和 `Doctor` 共用。
+- **新增 `-Stage Doctor`**：只读检查主机与客户机（仅 VM 运行时）；不调用 `Assert-MuseHyperVReady`、不调用 GPU `-DetectOnly`、不等待客户机会话（`Start-Job` + `Wait-Job -Timeout` 短超时兜底），不写状态、不改配置、不执行电源操作。终端输出默认打码 Tailscale 地址，完整结果写到 `DeploymentReportPath\doctor-<时间戳>.json`。
+- **GPU 状态函数复用**：`Get-MuseHostNvidiaDriver`、`Get-GuestGpuState`、`Test-GuestGpuState` 移到 `scripts/Common.ps1`；`Get-GuestGpuState` 增加 `-NoDelay`，供 `-VerifyOnly` 与 Doctor 共用。GPU 安装成功输出增加 `DriverVersion`、`FolderName`，部署流程写入 `HostDriverVersion`、`HostDriverFolder`；旧状态缺字段在 Doctor 中只报 `WARN`。
+- **文档**：`docs/muse-setup.md` 增加截图前轻移鼠标、全黑等 1 秒重截、点击前先截图确认前台窗口标题、RDP 客户端使用 100% 缩放参数；未宣称黑屏已修复。
+- 本批不包含 ADK 替代模式、guest 侧缩放注册表、稳定性写入（第 2 批）及硬件/DNS 配置项（第 3 批）。
+
 ## 文档细节校正
 
 - 修正 `docs/硬件要求.md` 中重复的停止条件条目。
@@ -23,7 +34,7 @@
 
 ## 58396bf — 真实部署问题修复与空密码模式
 
-- **Blank 模式空密码**：不再擅自生成随机强密码；`muse` 保持空密码并同步自动登录，`LimitBlankPasswordUse=0` 仅配合私有 NAT / Tailscale 防火墙使用。显式填写 `$GuestPassword` 或改用 Manual 才会设置密码。
+- **Blank 模式空密码**：不再擅自生成随机强密码；`muse` 保持空密码并同步自动登录，`LimitBlankPasswordUse=0` 仅配合私有 NAT / Tailscale 防火墙使用。显式填写 `$GuestPassword`（仅 Blank 模式）才会设置密码；Manual 模式不改写 OOBE 密码且不保存密码。
 - **空密码登录处理**：新增 `New-MuseInitialGuestCredential`，修复 PowerShell 5.1 拒绝 `ConvertTo-SecureString -String ''` 的问题；`ResumeAfterTailscale` 复用该函数。
 - **交接话术**：空密码时明确写“密码为空（登录时直接回车）”，密码信息仍单独保存在私人凭据文件；更新 `prompts/muse-connect-one-line.txt`、`docs/muse-setup.md`。
 - **UEFI 启动失败**：重打包 ISO 优先使用 `efisys_noprompt.bin`，避免无人值守时卡在“按任意键”。
