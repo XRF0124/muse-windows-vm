@@ -205,7 +205,7 @@ function New-UnattendXml {
         <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
             <RunSynchronous>
                 <RunSynchronousCommand wcm:action="add"><Order>1</Order><Path>reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f</Path><Description>Enable RDP</Description></RunSynchronousCommand>
-                <RunSynchronousCommand wcm:action="add"><Order>2</Order><Path>netsh advfirewall firewall add rule name="Muse RDP Tailscale only" dir=in action=allow protocol=TCP localport=3389 remoteip=100.64.0.0/10</Path><Description>RDP only from Tailscale CGNAT range</Description></RunSynchronousCommand>
+                <RunSynchronousCommand wcm:action="add"><Order>2</Order><Path>netsh advfirewall firewall add rule name="Muse RDP private networks" dir=in action=allow protocol=TCP localport=3389 remoteip=100.64.0.0/10</Path><Description>RDP only from Tailscale CGNAT range</Description></RunSynchronousCommand>
                 <RunSynchronousCommand wcm:action="add"><Order>3</Order><Path>net accounts /maxpwage:unlimited</Path><Description>Password never expires</Description></RunSynchronousCommand>
 $blankPasswordCommands
             </RunSynchronous>

@@ -217,7 +217,8 @@ function Set-MuseGuestNetworkAndIdentity {
                 throw "NLA 回读不一致：期望 UserAuthentication=$userAuthentication，实际 $actualUserAuthentication。"
             }
 
-            foreach ($ruleName in @('Muse RDP private networks', 'Muse ICMP private networks')) {
+            # 只清理本部署使用的确切规则名；不触碰其他防火墙规则。
+            foreach ($ruleName in @('Muse RDP Tailscale only', 'Muse RDP private networks', 'Muse ICMP private networks')) {
                 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
             }
             New-NetFirewallRule -DisplayName 'Muse RDP private networks' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389 -RemoteAddress @($Network.HostAddress, '100.64.0.0/10') -Profile Any | Out-Null
